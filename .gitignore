@@ -1,0 +1,21 @@
+# Unreal Engine generated & temporary folders
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# IDE & build artifacts
+.vs/
+.vscode/*
+!.vscode/mcp.json
+*.sln
+*.slnx
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.user
+*.pdb
+*.obj
