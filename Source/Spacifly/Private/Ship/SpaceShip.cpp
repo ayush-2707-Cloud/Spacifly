@@ -5,6 +5,7 @@
 #include "Ship/FlightAssistComponent.h"
 #include "Ship/ShipTuningData.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/CameraComponent.h"
 #include "EnhancedInputComponent.h"
@@ -70,6 +71,19 @@ ASpaceShip::ASpaceShip()
 	CockpitCamera->SetRelativeLocation(FVector(160.0f, 0.0f, 40.0f));
 	CockpitCamera->bUsePawnControlRotation = false;
 	CockpitCamera->SetActive(false);
+
+	// 4. Space Dust Motes: Peripheral velocity and zero-G drift cues
+	SpaceDustComponent = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SpaceDustComponent"));
+	SpaceDustComponent->SetupAttachment(RootComponent);
+	SpaceDustComponent->SetCastShadow(false);
+	SpaceDustComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	SpaceDustComponent->SetGenerateOverlapEvents(false);
+	SpaceDustComponent->CanCharacterStepUpOn = ECB_No;
+
+	if (UStaticMesh* SphereAsset = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+	{
+		SpaceDustComponent->SetStaticMesh(SphereAsset);
+	}
 }
 
 void ASpaceShip::BeginPlay()
@@ -139,11 +153,16 @@ void ASpaceShip::BeginPlay()
 			}
 		}
 	}
+
+	InitializeSpaceDust();
+	PreviousShipLocation = GetActorLocation();
 }
 
 void ASpaceShip::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	UpdateSpaceDust(DeltaSeconds);
 
 	// Direct hardware keyboard/mouse polling (guarantees immediate flight control without requiring input asset setup)
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -422,4 +441,66 @@ bool ASpaceShip::IsBraking() const
 bool ASpaceShip::IsRCSActive() const
 {
 	return PropulsionComponent ? PropulsionComponent->bRCSModeActive : false;
+}
+
+void ASpaceShip::InitializeSpaceDust()
+{
+	if (!SpaceDustComponent)
+	{
+		return;
+	}
+
+	SpaceDustComponent->ClearInstances();
+	DustMoteRelativeLocations.Empty();
+	DustMoteRelativeLocations.Reserve(SpaceDustCount);
+
+	const FVector MoteScale(0.04f, 0.04f, 0.04f); // ~4 cm specks
+
+	for (int32 i = 0; i < SpaceDustCount; ++i)
+	{
+		const FVector RandomOffset(
+			FMath::RandRange(-SpaceDustBoxRadius, SpaceDustBoxRadius),
+			FMath::RandRange(-SpaceDustBoxRadius, SpaceDustBoxRadius),
+			FMath::RandRange(-SpaceDustBoxRadius, SpaceDustBoxRadius)
+		);
+
+		DustMoteRelativeLocations.Add(RandomOffset);
+		SpaceDustComponent->AddInstance(FTransform(FRotator::ZeroRotator, RandomOffset, MoteScale));
+	}
+}
+
+void ASpaceShip::UpdateSpaceDust(float DeltaSeconds)
+{
+	if (!SpaceDustComponent || DustMoteRelativeLocations.Num() == 0)
+	{
+		return;
+	}
+
+	const FVector CurrentShipLocation = GetActorLocation();
+	const FVector DeltaMove = CurrentShipLocation - PreviousShipLocation;
+	PreviousShipLocation = CurrentShipLocation;
+
+	const float BoxSize = SpaceDustBoxRadius * 2.0f;
+	const FVector MoteScale(0.04f, 0.04f, 0.04f);
+
+	for (int32 i = 0; i < DustMoteRelativeLocations.Num(); ++i)
+	{
+		FVector& Offset = DustMoteRelativeLocations[i];
+		// Dust particles remain in world space, so relative offset moves opposite ship movement
+		Offset -= DeltaMove;
+
+		// Wrap around bounding box to recycle motes seamlessly
+		if (Offset.X > SpaceDustBoxRadius) Offset.X -= BoxSize;
+		else if (Offset.X < -SpaceDustBoxRadius) Offset.X += BoxSize;
+
+		if (Offset.Y > SpaceDustBoxRadius) Offset.Y -= BoxSize;
+		else if (Offset.Y < -SpaceDustBoxRadius) Offset.Y += BoxSize;
+
+		if (Offset.Z > SpaceDustBoxRadius) Offset.Z -= BoxSize;
+		else if (Offset.Z < -SpaceDustBoxRadius) Offset.Z += BoxSize;
+
+		SpaceDustComponent->UpdateInstanceTransform(i, FTransform(FRotator::ZeroRotator, Offset, MoteScale), false, false);
+	}
+
+	SpaceDustComponent->MarkRenderStateDirty();
 }

@@ -4,6 +4,8 @@
 #include "Ship/SpaceShip.h"
 #include "Ship/SpaciflyFlightHUD.h"
 #include "World/TestCourseGenerator.h"
+#include "World/SpaciflySpaceSky.h"
+#include "World/SpaciflyOrbitalPlanet.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/Engine.h"
 
@@ -33,6 +35,24 @@ void ASpaciflyFlightGameMode::BeginPlay()
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		// Spawn test corridor along X axis floating at Z=600 cm
 		GetWorld()->SpawnActor<ATestCourseGenerator>(ATestCourseGenerator::StaticClass(), FVector(0.0f, 0.0f, 600.0f), FRotator::ZeroRotator, SpawnParams);
+	}
+
+	// 2. Ensure Deep Space Sky Sphere exists
+	if (!UGameplayStatics::GetActorOfClass(GetWorld(), ASpaciflySpaceSky::StaticClass()))
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		GetWorld()->SpawnActor<ASpaciflySpaceSky>(ASpaciflySpaceSky::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+	}
+
+	// 3. Ensure Hero Orbital Planet exists on the horizon
+	if (!UGameplayStatics::GetActorOfClass(GetWorld(), ASpaciflyOrbitalPlanet::StaticClass()))
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		// Position far on horizon to fill ~35% of the forward windshield
+		const FVector HorizonPlanetLoc(120000.0f, 180000.0f, -40000.0f);
+		GetWorld()->SpawnActor<ASpaciflyOrbitalPlanet>(ASpaciflyOrbitalPlanet::StaticClass(), HorizonPlanetLoc, FRotator::ZeroRotator, SpawnParams);
 	}
 }
 

@@ -12,6 +12,7 @@ class UCameraComponent;
 class UShipPropulsionComponent;
 class UFlightAssistComponent;
 class UShipTuningData;
+class UInstancedStaticMeshComponent;
 class UInputMappingContext;
 class UInputAction;
 struct FInputActionValue;
@@ -43,6 +44,18 @@ public:
 	/** Optional centralized tuning data asset to override thruster & assist parameters */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Tuning")
 	TObjectPtr<UShipTuningData> TuningData;
+
+	/** Local space dust component for peripheral velocity and drift cues */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|Visuals")
+	TObjectPtr<UInstancedStaticMeshComponent> SpaceDustComponent;
+
+	/** Number of local dust motes (default 250) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Visuals", meta = (ClampMin = "50", ClampMax = "1000"))
+	int32 SpaceDustCount = 250;
+
+	/** Bounding half-extent of the dust mote volume in cm (5000 cm = 50 meters) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Visuals")
+	float SpaceDustBoxRadius = 5000.0f;
 
 	/** Spring arm for external chase camera (lag disabled for zero jitter) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|Camera")
@@ -130,6 +143,12 @@ private:
 	// Direct Keyboard/Mouse Fallback Input Handlers (Immediate Playability)
 	FVector RawKBTranslation = FVector::ZeroVector;
 	FVector RawKBRotation = FVector::ZeroVector;
+
+	// Space Dust Simulation Cache
+	TArray<FVector> DustMoteRelativeLocations;
+	FVector PreviousShipLocation = FVector::ZeroVector;
+	void InitializeSpaceDust();
+	void UpdateSpaceDust(float DeltaSeconds);
 
 	void UpdateRawInputs();
 
