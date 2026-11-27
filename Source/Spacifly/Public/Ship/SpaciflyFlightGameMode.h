@@ -8,7 +8,7 @@
 
 /**
  * Dedicated GameMode for Prototype A: Chaos Flight Test.
- * Defaults pawn to ASpaceShip and HUD to ASpaciflyFlightHUD.
+ * Defaults pawn to ASpaceShip, HUD to ASpaciflyFlightHUD, and auto-spawns ATestCourseGenerator.
  */
 UCLASS()
 class SPACIFLY_API ASpaciflyFlightGameMode : public AGameModeBase
@@ -17,4 +17,9 @@ class SPACIFLY_API ASpaciflyFlightGameMode : public AGameModeBase
 
 public:
 	ASpaciflyFlightGameMode();
+
+	virtual void BeginPlay() override;
+
+	/** Console command callback for Spacifly.RunForceTest */
+	static void ExecuteForceTest(const TArray<FString>& Args);
 };

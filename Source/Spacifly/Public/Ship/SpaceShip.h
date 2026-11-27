@@ -11,6 +11,7 @@ class USpringArmComponent;
 class UCameraComponent;
 class UShipPropulsionComponent;
 class UFlightAssistComponent;
+class UShipTuningData;
 class UInputMappingContext;
 class UInputAction;
 struct FInputActionValue;
@@ -38,6 +39,10 @@ public:
 	/** Fly-by-wire flight assist component */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|Components")
 	TObjectPtr<UFlightAssistComponent> FlightAssistComponent;
+
+	/** Optional centralized tuning data asset to override thruster & assist parameters */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Tuning")
+	TObjectPtr<UShipTuningData> TuningData;
 
 	/** Spring arm for external chase camera (lag disabled for zero jitter) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|Camera")
@@ -107,6 +112,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 private:
