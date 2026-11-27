@@ -9,6 +9,7 @@
 
 class USpringArmComponent;
 class UCameraComponent;
+class USpaciflyExplorerComponent;
 class UInputAction;
 struct FInputActionValue;
 
@@ -30,6 +31,10 @@ class ASpaciflyCharacter : public ACharacter
 	/** Follow camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* FollowCamera;
+
+	/** Modular explorer component managing planet physics and EVA life support */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USpaciflyExplorerComponent> ExplorerComponent;
 	
 protected:
 
@@ -92,5 +97,8 @@ public:
 
 	/** Returns FollowCamera subobject **/
 	FORCEINLINE class UCameraComponent* GetFollowCamera() const { return FollowCamera; }
+
+	/** Returns ExplorerComponent subobject **/
+	FORCEINLINE class USpaciflyExplorerComponent* GetExplorerComponent() const { return ExplorerComponent; }
 };
 

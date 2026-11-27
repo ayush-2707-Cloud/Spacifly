@@ -25,6 +25,7 @@ public class Spacifly : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[] {
 			"Spacifly",
+			"Spacifly/Public",
 			"Spacifly/Variant_Platforming",
 			"Spacifly/Variant_Platforming/Animation",
 			"Spacifly/Variant_Combat",
