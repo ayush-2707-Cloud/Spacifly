@@ -10,6 +10,7 @@
 class ACharacter;
 class UCharacterMovementComponent;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlanetChanged, USpaciflyPlanetData*, NewPlanet);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnSuitTelemetryUpdated, float, CurrentOxygen, float, MaxOxygen, USpaciflyPlanetData*, ActivePlanet);
 
 /**
@@ -29,7 +30,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Spacifly|Planet")
 	void ApplyPlanetPhysics(USpaciflyPlanetData* NewPlanetData);
 
-	/** Manually restores default baseline movement parameters */
+	/** Restores default baseline movement parameters */
 	UFUNCTION(BlueprintCallable, Category = "Spacifly|Planet")
 	void ResetToBaselinePhysics();
 
@@ -41,7 +42,11 @@ public:
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Spacifly|Planet")
 	TObjectPtr<USpaciflyPlanetData> CurrentPlanetData;
 
-	/** Broadcast whenever suit telemetry (oxygen, hazard exposure) updates */
+	/** Broadcast whenever the player enters a new planetary gravity zone */
+	UPROPERTY(BlueprintAssignable, Category = "Spacifly|Planet")
+	FOnPlanetChanged OnPlanetChanged;
+
+	/** Broadcast whenever suit telemetry (oxygen level) updates */
 	UPROPERTY(BlueprintAssignable, Category = "Spacifly|Telemetry")
 	FOnSuitTelemetryUpdated OnSuitTelemetryUpdated;
 
@@ -57,16 +62,17 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	/** 1.0-second timer callback handling oxygen consumption and environmental hazard drain */
+	/** 1.0-second timer callback handling oxygen consumption without Tick() */
 	void UpdateSuitTelemetry();
 
 private:
 	/** Cached baseline character movement parameters */
-	float BaselineMaxWalkSpeed = 500.0f;
-	float BaselineJumpZVelocity = 500.0f;
-	float BaselineGroundFriction = 8.0f;
-	float BaselineBrakingDecelerationWalking = 2000.0f;
-	float BaselineGravityScale = 1.0f;
+	float BaseMaxWalkSpeed = 500.0f;
+	float BaseJumpZVelocity = 500.0f;
+	float BaseGroundFriction = 8.0f;
+	float BaseBrakingDecelerationWalking = 2000.0f;
+	float BaseAirControl = 0.35f;
+	float BaseGravityScale = 1.0f;
 	bool bHasCachedBaselines = false;
 
 	/** Handle for the 1.0-second telemetry timer */

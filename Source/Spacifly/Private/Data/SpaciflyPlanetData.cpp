@@ -3,12 +3,11 @@
 #include "Data/SpaciflyPlanetData.h"
 
 USpaciflyPlanetData::USpaciflyPlanetData()
-	: PlanetName(NSLOCTEXT("Spacifly", "DefaultPlanetName", "Unknown World"))
+	: PlanetName(NSLOCTEXT("Spacifly", "DefaultPlanetName", "Earth"))
 	, GravityScale(1.0f)
 	, AtmosphereDensity(1.0f)
-	, MovementSpeedMultiplier(1.0f)
-	, JumpVelocityMultiplier(1.0f)
+	, GroundFriction(8.0f)
+	, OxygenDrainPerSecond(0.5f)
 	, bHasHiddenHazard(false)
-	, HazardDrainPerSecond(0.0f)
 {
 }

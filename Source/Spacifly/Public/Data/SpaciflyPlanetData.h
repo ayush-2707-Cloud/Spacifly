@@ -7,7 +7,7 @@
 #include "SpaciflyPlanetData.generated.h"
 
 /**
- * Data asset defining planetary gravity, atmospheric density, and environmental hazards.
+ * Data asset defining planetary gravity, atmospheric density, surface friction, and life-support drain.
  * Central data asset for Spacifly data-driven worlds.
  */
 UCLASS(BlueprintType)
@@ -18,33 +18,29 @@ class SPACIFLY_API USpaciflyPlanetData : public UPrimaryDataAsset
 public:
 	USpaciflyPlanetData();
 
-	/** Human-readable planet name for UI and logs */
+	/** Human-readable planet or celestial body name for HUD display and telemetry logs */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data")
 	FText PlanetName;
 
-	/** Gravity scale applied to character movement and physical bodies (default 1.0, clamped 0.1 to 3.0) */
+	/** Surface gravity scale relative to 1.0 Earth gravity (g) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data|Physics", meta = (ClampMin = "0.1", ClampMax = "3.0", UIMin = "0.1", UIMax = "3.0"))
 	float GravityScale = 1.0f;
 
-	/** Atmospheric density (affects flight drag, sound propagation, and re-entry heating) */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data|Atmosphere", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	/** Atmospheric density (affects aerodynamic drag and sound damping) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data|Atmosphere", meta = (ClampMin = "0.0", ClampMax = "5.0", UIMin = "0.0", UIMax = "5.0"))
 	float AtmosphereDensity = 1.0f;
 
-	/** Movement speed multiplier applied to on-foot exploration */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data|Locomotion", meta = (ClampMin = "0.1", UIMin = "0.1"))
-	float MovementSpeedMultiplier = 1.0f;
+	/** Surface ground friction (low in low-G dust/ice, high in heavy rocky soil) */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data|Physics", meta = (ClampMin = "0.5", ClampMax = "15.0", UIMin = "0.5", UIMax = "15.0"))
+	float GroundFriction = 8.0f;
 
-	/** Jump velocity multiplier applied to on-foot exploration */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data|Locomotion", meta = (ClampMin = "0.0", UIMin = "0.0"))
-	float JumpVelocityMultiplier = 1.0f;
+	/** Suit oxygen consumption rate per second while exposed to this planet's surface environment */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data|LifeSupport", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	float OxygenDrainPerSecond = 0.5f;
 
 	/** True if the planet appears calm but harbors a latent environmental hazard */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data|Hazard")
 	bool bHasHiddenHazard = false;
-
-	/** Resource drain rate per second when exposed to the hidden hazard */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Planet Data|Hazard", meta = (ClampMin = "0.0", UIMin = "0.0"))
-	float HazardDrainPerSecond = 0.0f;
 
 	virtual FPrimaryAssetId GetPrimaryAssetId() const override
 	{

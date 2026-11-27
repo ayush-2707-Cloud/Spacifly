@@ -8,7 +8,7 @@
 
 USpaciflyExplorerComponent::USpaciflyExplorerComponent()
 {
-	// Strict performance rule: zero Tick() usage
+	// Strict performance rule: zero Tick() overhead
 	PrimaryComponentTick.bCanEverTick = false;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 
@@ -25,11 +25,12 @@ void USpaciflyExplorerComponent::BeginPlay()
 	// Cache baseline movement values from character movement component
 	if (UCharacterMovementComponent* MoveComp = GetOwnerMovementComponent())
 	{
-		BaselineMaxWalkSpeed = MoveComp->MaxWalkSpeed;
-		BaselineJumpZVelocity = MoveComp->JumpZVelocity;
-		BaselineGroundFriction = MoveComp->GroundFriction;
-		BaselineBrakingDecelerationWalking = MoveComp->BrakingDecelerationWalking;
-		BaselineGravityScale = MoveComp->GravityScale;
+		BaseMaxWalkSpeed = MoveComp->MaxWalkSpeed;
+		BaseJumpZVelocity = MoveComp->JumpZVelocity;
+		BaseGroundFriction = MoveComp->GroundFriction;
+		BaseBrakingDecelerationWalking = MoveComp->BrakingDecelerationWalking;
+		BaseAirControl = MoveComp->AirControl;
+		BaseGravityScale = MoveComp->GravityScale;
 		bHasCachedBaselines = true;
 	}
 
@@ -39,7 +40,7 @@ void USpaciflyExplorerComponent::BeginPlay()
 		ApplyPlanetPhysics(CurrentPlanetData);
 	}
 
-	// Start 1.0s telemetry timer for oxygen and hazard tracking without Tick()
+	// Start 1.0s telemetry timer for life support tracking without Tick()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().SetTimer(
@@ -51,7 +52,7 @@ void USpaciflyExplorerComponent::BeginPlay()
 		);
 	}
 
-	// Initial telemetry broadcast
+	// Initial broadcast
 	OnSuitTelemetryUpdated.Broadcast(CurrentOxygen, MaxOxygen, CurrentPlanetData);
 }
 
@@ -77,32 +78,37 @@ void USpaciflyExplorerComponent::ApplyPlanetPhysics(USpaciflyPlanetData* NewPlan
 
 	if (!bHasCachedBaselines)
 	{
-		BaselineMaxWalkSpeed = MoveComp->MaxWalkSpeed;
-		BaselineJumpZVelocity = MoveComp->JumpZVelocity;
-		BaselineGroundFriction = MoveComp->GroundFriction;
-		BaselineBrakingDecelerationWalking = MoveComp->BrakingDecelerationWalking;
-		BaselineGravityScale = MoveComp->GravityScale;
+		BaseMaxWalkSpeed = MoveComp->MaxWalkSpeed;
+		BaseJumpZVelocity = MoveComp->JumpZVelocity;
+		BaseGroundFriction = MoveComp->GroundFriction;
+		BaseBrakingDecelerationWalking = MoveComp->BrakingDecelerationWalking;
+		BaseAirControl = MoveComp->AirControl;
+		BaseGravityScale = MoveComp->GravityScale;
 		bHasCachedBaselines = true;
 	}
 
 	if (NewPlanetData)
 	{
-		// Apply planet gravity, walk speed and jump multipliers
+		// 1. Direct physical gravity & surface ground friction
 		MoveComp->GravityScale = NewPlanetData->GravityScale;
-		MoveComp->MaxWalkSpeed = BaselineMaxWalkSpeed * FMath::Max(0.1f, NewPlanetData->MovementSpeedMultiplier);
-		MoveComp->JumpZVelocity = BaselineJumpZVelocity * FMath::Max(0.0f, NewPlanetData->JumpVelocityMultiplier);
+		MoveComp->GroundFriction = NewPlanetData->GroundFriction;
 
-		// Heavier ground friction and braking deceleration in proportion to planet gravity
-		const float WeightFactor = FMath::Clamp(NewPlanetData->GravityScale, 0.5f, 3.0f);
-		MoveComp->GroundFriction = BaselineGroundFriction * WeightFactor;
-		MoveComp->BrakingDecelerationWalking = BaselineBrakingDecelerationWalking * WeightFactor;
+		// 2. Smooth walk/sprint scaling: low-G gives longer bounding strides, high-G feels heavy
+		MoveComp->MaxWalkSpeed = BaseMaxWalkSpeed / FMath::Pow(FMath::Max(NewPlanetData->GravityScale, 0.35f), 0.35f);
+
+		// 3. Jump impulse tuning: GravityScale handles physical arc, subtle scalar maintains smooth animation frames
+		MoveComp->JumpZVelocity = BaseJumpZVelocity * FMath::Clamp(FMath::Pow(NewPlanetData->GravityScale, 0.12f), 0.80f, 1.05f);
+
+		// 4. Braking deceleration: low-G produces realistic drift/inertia, high-G stops abruptly
+		MoveComp->BrakingDecelerationWalking = BaseBrakingDecelerationWalking * FMath::Clamp(NewPlanetData->GravityScale, 0.2f, 2.0f);
 	}
 	else
 	{
 		ResetToBaselinePhysics();
 	}
 
-	// Broadcast updated state
+	// Notify listeners (UI, HUD, Audio)
+	OnPlanetChanged.Broadcast(CurrentPlanetData);
 	OnSuitTelemetryUpdated.Broadcast(CurrentOxygen, MaxOxygen, CurrentPlanetData);
 }
 
@@ -110,11 +116,12 @@ void USpaciflyExplorerComponent::ResetToBaselinePhysics()
 {
 	if (UCharacterMovementComponent* MoveComp = GetOwnerMovementComponent())
 	{
-		MoveComp->GravityScale = BaselineGravityScale;
-		MoveComp->MaxWalkSpeed = BaselineMaxWalkSpeed;
-		MoveComp->JumpZVelocity = BaselineJumpZVelocity;
-		MoveComp->GroundFriction = BaselineGroundFriction;
-		MoveComp->BrakingDecelerationWalking = BaselineBrakingDecelerationWalking;
+		MoveComp->GravityScale = BaseGravityScale;
+		MoveComp->MaxWalkSpeed = BaseMaxWalkSpeed;
+		MoveComp->JumpZVelocity = BaseJumpZVelocity;
+		MoveComp->GroundFriction = BaseGroundFriction;
+		MoveComp->BrakingDecelerationWalking = BaseBrakingDecelerationWalking;
+		MoveComp->AirControl = BaseAirControl;
 	}
 }
 
@@ -126,15 +133,9 @@ void USpaciflyExplorerComponent::RefillOxygen(float Amount)
 
 void USpaciflyExplorerComponent::UpdateSuitTelemetry()
 {
-	// Base suit life support drain per second (0.1/s) plus any planet hazard drain
-	float TotalDrain = 0.1f;
-
-	if (CurrentPlanetData && CurrentPlanetData->bHasHiddenHazard)
-	{
-		TotalDrain += CurrentPlanetData->HazardDrainPerSecond;
-	}
-
-	CurrentOxygen = FMath::Clamp(CurrentOxygen - TotalDrain, 0.0f, MaxOxygen);
+	// Consume oxygen based on active planet's drain rate
+	const float DrainRate = CurrentPlanetData ? CurrentPlanetData->OxygenDrainPerSecond : 0.2f;
+	CurrentOxygen = FMath::Clamp(CurrentOxygen - DrainRate, 0.0f, MaxOxygen);
 
 	OnSuitTelemetryUpdated.Broadcast(CurrentOxygen, MaxOxygen, CurrentPlanetData);
 }
