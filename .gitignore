@@ -9,6 +9,7 @@ Saved/
 .vs/
 .vscode/*
 !.vscode/mcp.json
+compile_commands.json
 *.sln
 *.slnx
 *.suo
