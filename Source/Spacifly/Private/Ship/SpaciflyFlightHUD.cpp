@@ -70,6 +70,25 @@ void ASpaciflyFlightHUD::DrawHUD()
 	FCanvasTextItem ControlsItem(FVector2D(LeftMargin, CurrentY), FText::FromString(TEXT("CONTROLS: W/S (Throttle), A/D (Strafe), Space/Ctrl (Vertical), Mouse/Arrows (Pitch/Yaw), Q/E (Roll)")), GEngine->GetSmallFont(), FLinearColor(0.7f, 0.7f, 0.7f));
 	ControlsItem.Scale = FVector2D(TextScale, TextScale);
 	Canvas->DrawItem(ControlsItem);
+
+	// Level Switcher Prompt Banner at top-right
+	const float ScreenWidth = Canvas->ClipX;
+	const float ButtonWidth = 440.0f;
+	const float ButtonHeight = 40.0f;
+	const float ButtonX = FMath::Max(100.0f, ScreenWidth - ButtonWidth - 40.0f);
+	const float ButtonY = 30.0f;
+
+	FCanvasTileItem ButtonBox(FVector2D(ButtonX, ButtonY), FVector2D(ButtonWidth, ButtonHeight), FLinearColor(0.04f, 0.12f, 0.28f, 0.9f));
+	Canvas->DrawItem(ButtonBox);
+
+	FCanvasTextItem SwitchPrompt(
+		FVector2D(ButtonX + 15.0f, ButtonY + 10.0f),
+		FText::FromString(TEXT("[M] SWITCH LEVEL -> GRAVITY FIELD AREA")),
+		GEngine->GetMediumFont(),
+		FLinearColor(0.2f, 1.0f, 0.6f)
+	);
+	SwitchPrompt.Scale = FVector2D(TextScale, TextScale);
+	Canvas->DrawItem(SwitchPrompt);
 }
 
 void ASpaciflyFlightHUD::DrawTelemetryRow(float& CurrentY, const FString& Label, const FString& Value, const FLinearColor& ValueColor)

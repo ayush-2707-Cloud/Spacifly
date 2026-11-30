@@ -12,6 +12,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "Spacifly.h"
+#include "Kismet/GameplayStatics.h"
 
 ASpaciflyCharacter::ASpaciflyCharacter()
 {
@@ -75,6 +76,9 @@ void ASpaciflyCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 	{
 		UE_LOG(LogSpacifly, Error, TEXT("'%s' Failed to find an Enhanced Input component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
 	}
+
+	// Direct hardware key binding to switch back to Spaceship flight level
+	PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ASpaciflyCharacter::SwitchLevel);
 }
 
 void ASpaciflyCharacter::Move(const FInputActionValue& Value)
@@ -135,4 +139,25 @@ void ASpaciflyCharacter::DoJumpEnd()
 {
 	// signal the character to stop jumping
 	StopJumping();
+}
+
+void ASpaciflyCharacter::SwitchLevel()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	FString CurrentMap = World->GetMapName();
+	CurrentMap.RemoveFromStart(World->StreamingLevelsPrefix);
+
+	if (CurrentMap.Contains(TEXT("ThirdPerson")) || CurrentMap.Contains(TEXT("Gravity")))
+	{
+		UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Spacifly/Levels/ChaosFlightTest")));
+	}
+	else
+	{
+		UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/ThirdPerson/Lvl_ThirdPerson")));
+	}
 }

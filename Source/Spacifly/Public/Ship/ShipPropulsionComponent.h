@@ -89,6 +89,74 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Propulsion")
 	FVector GetCurrentAppliedTorqueNm() const { return CurrentAppliedTorqueNm; }
 
+	/** Gets raw linear command vector [-1, 1] */
+	UFUNCTION(BlueprintPure, Category = "Propulsion")
+	FVector GetLinearCommand() const { return LinearCommand; }
+
+	/** Gets raw angular command vector [-1, 1] */
+	UFUNCTION(BlueprintPure, Category = "Propulsion")
+	FVector GetAngularCommand() const { return AngularCommand; }
+
+	/** Current integrated local-space velocity in cm/s */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Propulsion|Inertia")
+	FVector CurrentLinearVelocityCmS = FVector::ZeroVector;
+
+	/** Current integrated local-space angular rate in deg/s */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Propulsion|Inertia")
+	FVector CurrentAngularVelocityDegS = FVector::ZeroVector;
+
+	/** Top cruising speed in m/s (default: 50 m/s) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propulsion|Inertia", meta = (ClampMin = "10.0", ClampMax = "200.0"))
+	float MaxCruiseSpeedMps = 50.0f;
+
+	/** Forward & maneuver acceleration rate in m/s^2 (e.g. 5 m/s^2 takes 10s to smoothly spool up to 50 m/s for authentic spacecraft weight) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propulsion|Inertia", meta = (ClampMin = "0.5", ClampMax = "50.0"))
+	float LinearAccelerationMps2 = 5.0f;
+
+	/** Smooth coasting deceleration rate in m/s^2 when thrusters are idle in space vacuum */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propulsion|Inertia", meta = (ClampMin = "0.1", ClampMax = "20.0"))
+	float LinearDecelerationMps2 = 2.0f;
+
+	/** Active retro-brake deceleration rate in m/s^2 when X or S is engaged */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propulsion|Inertia", meta = (ClampMin = "1.0", ClampMax = "50.0"))
+	float LinearBrakeDecelerationMps2 = 8.0f;
+
+	/** Maximum turn rates in deg/s (X=Roll, Y=Pitch, Z=Yaw) for heavy authentic vessel feel */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propulsion|Inertia")
+	FVector MaxTurnRatesDegS = FVector(32.0f, 24.0f, 24.0f);
+
+	/** Angular turn acceleration rate in deg/s^2 (takes ~1.7s to reach turn speed, avoiding instant snap) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propulsion|Inertia", meta = (ClampMin = "2.0", ClampMax = "180.0"))
+	float AngularAccelerationDegS2 = 14.0f;
+
+	/** Angular turn deceleration / gyro counter-burn rate in deg/s^2 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propulsion|Inertia", meta = (ClampMin = "2.0", ClampMax = "180.0"))
+	float AngularDecelerationDegS2 = 10.0f;
+
+	/** Whether rotational stabilization is currently active */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propulsion|FlightAssist")
+	bool bAngularAssistActive = true;
+
+	/** Whether linear auto-braking is active */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Propulsion|FlightAssist")
+	bool bLinearAssistActive = false;
+
+	/** Whether active retro-braking is currently engaged */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Propulsion|FlightAssist")
+	bool bActiveBraking = false;
+
+	/** Current speed in meters per second */
+	UFUNCTION(BlueprintPure, Category = "Propulsion|Telemetry")
+	float GetCurrentSpeedMps() const { return CurrentLinearVelocityCmS.Size() / 100.0f; }
+
+	/** Current local linear velocity in meters per second */
+	UFUNCTION(BlueprintPure, Category = "Propulsion|Telemetry")
+	FVector GetCurrentLinearVelocityMps() const { return CurrentLinearVelocityCmS / 100.0f; }
+
+	/** Current local angular velocity in degrees per second */
+	UFUNCTION(BlueprintPure, Category = "Propulsion|Telemetry")
+	FVector GetCurrentAngularVelocityDegS() const { return CurrentAngularVelocityDegS; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;

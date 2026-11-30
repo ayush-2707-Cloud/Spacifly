@@ -68,6 +68,11 @@ FVector UFlightAssistComponent::GetLocalLinearVelocityMps() const
 		return FVector::ZeroVector;
 	}
 
+	if (!TargetMesh->IsSimulatingPhysics())
+	{
+		return RawLinearInput * 40.0f;
+	}
+
 	const FVector WorldVel = TargetMesh->GetPhysicsLinearVelocity();
 	const FVector LocalVelCmS = TargetMesh->GetComponentTransform().InverseTransformVectorNoScale(WorldVel);
 	return LocalVelCmS / 100.0f; // Convert cm/s to m/s
@@ -78,6 +83,11 @@ FVector UFlightAssistComponent::GetLocalAngularVelocityDeg() const
 	if (!TargetMesh)
 	{
 		return FVector::ZeroVector;
+	}
+
+	if (!TargetMesh->IsSimulatingPhysics())
+	{
+		return RawAngularInput * 60.0f;
 	}
 
 	const FVector WorldAngularVelRad = TargetMesh->GetPhysicsAngularVelocityInRadians();
@@ -96,6 +106,11 @@ float UFlightAssistComponent::GetSpeedMps() const
 		return 0.0f;
 	}
 
+	if (!TargetMesh->IsSimulatingPhysics())
+	{
+		return (RawLinearInput * 40.0f).Size();
+	}
+
 	return TargetMesh->GetPhysicsLinearVelocity().Size() / 100.0f;
 }
 
@@ -103,18 +118,29 @@ void UFlightAssistComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	if (!PropulsionComponent || !TargetMesh || !TargetMesh->IsSimulatingPhysics())
+	if (!TargetMesh)
+	{
+		TargetMesh = Cast<UStaticMeshComponent>(GetOwner()->GetRootComponent());
+	}
+
+	if (!PropulsionComponent)
+	{
+		PropulsionComponent = GetOwner()->FindComponentByClass<UShipPropulsionComponent>();
+	}
+
+	if (!PropulsionComponent || !TargetMesh)
 	{
 		return;
 	}
 
-	// 1. Resolve angular command
-	const FVector ResolvedAngular = ComputeAngularAssistCommand(DeltaTime);
-	PropulsionComponent->SetAngularCommand(ResolvedAngular);
+	// Synchronize assist modes and braking state
+	PropulsionComponent->bAngularAssistActive = bAngularAssistActive;
+	PropulsionComponent->bLinearAssistActive = bLinearAssistActive;
+	PropulsionComponent->bActiveBraking = bBrakeActive;
 
-	// 2. Resolve linear command
-	const FVector ResolvedLinear = ComputeLinearAssistCommand(DeltaTime);
-	PropulsionComponent->SetLinearCommand(ResolvedLinear);
+	// Forward raw commands so propulsion's momentum-based physics engine executes the flight dynamics
+	PropulsionComponent->SetLinearCommand(RawLinearInput);
+	PropulsionComponent->SetAngularCommand(RawAngularInput);
 }
 
 FVector UFlightAssistComponent::ComputeAngularAssistCommand(float DeltaTime)

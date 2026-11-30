@@ -24,7 +24,3 @@
   - `NS_` Niagara Systems, `SFX_` / `MUS_` Audio
 
 ## Performance & Safety Rules (60 FPS @ 1080p on RTX 4060 8GB)
-- Avoid `Tick()` unless continuous per-frame physics/flight integration is required; use `FTimerHandle` and dynamic multicast delegates for suit O2, scanners, and HUD updates.
-- Never call `GetAllActorsOfClass` or `LoadSynchronous` inside gameplay loops.
-- Player-facing UI text must use `FText`.
-- Inspect the live level via Unreal MCP (`http://127.0.0.1:8000/mcp`) before spawning actors.

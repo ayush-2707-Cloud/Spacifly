@@ -19,6 +19,7 @@ public:
 	ASpaciflyFlightGameMode();
 
 	virtual void BeginPlay() override;
+	virtual AActor* FindPlayerStart_Implementation(AController* Player, const FString& IncomingName = TEXT("")) override;
 
 	/** Console command callback for Spacifly.RunForceTest */
 	static void ExecuteForceTest(const TArray<FString>& Args);

@@ -7,7 +7,9 @@
 #include "World/SpaciflySpaceSky.h"
 #include "World/SpaciflyOrbitalPlanet.h"
 #include "Kismet/GameplayStatics.h"
+#include "GameFramework/PlayerStart.h"
 #include "Engine/Engine.h"
+#include "UObject/ConstructorHelpers.h"
 
 static FAutoConsoleCommand GSpaciflyForceTestCmd(
 	TEXT("Spacifly.RunForceTest"),
@@ -17,7 +19,16 @@ static FAutoConsoleCommand GSpaciflyForceTestCmd(
 
 ASpaciflyFlightGameMode::ASpaciflyFlightGameMode()
 {
-	DefaultPawnClass = ASpaceShip::StaticClass();
+	static ConstructorHelpers::FClassFinder<APawn> SpaceshipBPClass(TEXT("/Game/Spacifly/Blueprints/BP_Spaceship.BP_Spaceship_C"));
+	if (SpaceshipBPClass.Succeeded())
+	{
+		DefaultPawnClass = SpaceshipBPClass.Class;
+	}
+	else
+	{
+		DefaultPawnClass = ASpaceShip::StaticClass();
+	}
+
 	HUDClass = ASpaciflyFlightHUD::StaticClass();
 }
 
@@ -25,35 +36,41 @@ void ASpaciflyFlightGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Automatically ensure a test course exists in the level so no manual level placement is required
-	TArray<AActor*> ExistingGenerators;
-	UGameplayStatics::GetAllActorsOfClass(GetWorld(), ATestCourseGenerator::StaticClass(), ExistingGenerators);
+	if (!DefaultPawnClass || DefaultPawnClass == ASpaceShip::StaticClass())
+	{
+		if (UClass* LoadedBP = LoadClass<APawn>(nullptr, TEXT("/Game/Spacifly/Blueprints/BP_Spaceship.BP_Spaceship_C")))
+		{
+			DefaultPawnClass = LoadedBP;
+		}
+	}
+}
 
-	if (ExistingGenerators.Num() == 0)
+AActor* ASpaciflyFlightGameMode::FindPlayerStart_Implementation(AController* Player, const FString& IncomingName)
+{
+	AActor* BestStart = Super::FindPlayerStart_Implementation(Player, IncomingName);
+	if (BestStart)
+	{
+		return BestStart;
+	}
+
+	UWorld* World = GetWorld();
+	if (World)
 	{
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		// Spawn test corridor along X axis floating at Z=600 cm
-		GetWorld()->SpawnActor<ATestCourseGenerator>(ATestCourseGenerator::StaticClass(), FVector(0.0f, 0.0f, 600.0f), FRotator::ZeroRotator, SpawnParams);
+		APlayerStart* FixedStart = World->SpawnActor<APlayerStart>(
+			APlayerStart::StaticClass(),
+			FVector(0.0f, -8000.0f, 600.0f),
+			FRotator(0.0f, 90.0f, 0.0f),
+			SpawnParams
+		);
+		if (FixedStart)
+		{
+			return FixedStart;
+		}
 	}
 
-	// 2. Ensure Deep Space Sky Sphere exists
-	if (!UGameplayStatics::GetActorOfClass(GetWorld(), ASpaciflySpaceSky::StaticClass()))
-	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		GetWorld()->SpawnActor<ASpaciflySpaceSky>(ASpaciflySpaceSky::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
-	}
-
-	// 3. Ensure Hero Orbital Planet exists on the horizon
-	if (!UGameplayStatics::GetActorOfClass(GetWorld(), ASpaciflyOrbitalPlanet::StaticClass()))
-	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		// Position far on horizon to fill ~35% of the forward windshield
-		const FVector HorizonPlanetLoc(120000.0f, 180000.0f, -40000.0f);
-		GetWorld()->SpawnActor<ASpaciflyOrbitalPlanet>(ASpaciflyOrbitalPlanet::StaticClass(), HorizonPlanetLoc, FRotator::ZeroRotator, SpawnParams);
-	}
+	return BestStart;
 }
 
 void ASpaciflyFlightGameMode::ExecuteForceTest(const TArray<FString>& Args)

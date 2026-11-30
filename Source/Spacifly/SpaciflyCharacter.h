@@ -100,5 +100,9 @@ public:
 
 	/** Returns ExplorerComponent subobject **/
 	FORCEINLINE class USpaciflyExplorerComponent* GetExplorerComponent() const { return ExplorerComponent; }
+
+	/** Switch between Spaceship Flight level and Gravity Field Exploration level */
+	UFUNCTION(BlueprintCallable, Category="Level")
+	void SwitchLevel();
 };
 

@@ -13,6 +13,9 @@ class UShipPropulsionComponent;
 class UFlightAssistComponent;
 class UShipTuningData;
 class UInstancedStaticMeshComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
+class UMaterialInstanceDynamic;
 class UInputMappingContext;
 class UInputAction;
 struct FInputActionValue;
@@ -69,6 +72,29 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|Camera")
 	TObjectPtr<UCameraComponent> CockpitCamera;
 
+	/** Sensitivity for mouse orbit camera */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Camera", meta = (ClampMin = "0.05", ClampMax = "5.0"))
+	float CameraMouseSensitivity = 0.25f;
+
+	/** Invert vertical pitch axis for mouse orbit camera */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Camera")
+	bool bInvertMouseY = false;
+
+	/** Current relative orbit rotation of the chase camera */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|Camera")
+	FRotator CameraOrbitRotation = FRotator(-12.0f, 0.0f, 0.0f);
+
+	/** Reset chase camera to directly behind ship */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Camera")
+	void ResetCameraView();
+
+	/** Mouse axis input handlers for orbiting camera */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Camera")
+	void Input_MouseX(float Value);
+
+	UFUNCTION(BlueprintCallable, Category = "Ship|Camera")
+	void Input_MouseY(float Value);
+
 	// Enhanced Input Assets
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Input")
 	TObjectPtr<UInputMappingContext> DefaultMappingContext;
@@ -97,6 +123,10 @@ public:
 	/** Toggle between Chase and Cockpit camera views */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Camera")
 	void ToggleCameraView();
+
+	/** Switch between Spaceship Flight level and Gravity Field Exploration level */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Level")
+	void SwitchLevel();
 
 	/** Telemetry accessors for HUD */
 	UFUNCTION(BlueprintPure, Category = "Ship|Telemetry")
@@ -158,4 +188,18 @@ private:
 	void KB_Pitch(float Value);
 	void KB_Yaw(float Value);
 	void KB_Roll(float Value);
+
+	// Direct Hardware Key Handlers
+	void OnWPressed() { RawKBTranslation.X = 1.0f; UpdateRawInputs(); }
+	void OnWReleased() { if (RawKBTranslation.X > 0.0f) { RawKBTranslation.X = 0.0f; UpdateRawInputs(); } }
+	void OnSPressed() { RawKBTranslation.X = -1.0f; UpdateRawInputs(); }
+	void OnSReleased() { if (RawKBTranslation.X < 0.0f) { RawKBTranslation.X = 0.0f; UpdateRawInputs(); } }
+	void OnAPressed() { RawKBTranslation.Y = -1.0f; RawKBRotation.Z = -1.0f; RawKBRotation.X = -0.35f; UpdateRawInputs(); }
+	void OnAReleased() { if (RawKBTranslation.Y < 0.0f) { RawKBTranslation.Y = 0.0f; RawKBRotation.Z = 0.0f; RawKBRotation.X = 0.0f; UpdateRawInputs(); } }
+	void OnDPressed() { RawKBTranslation.Y = 1.0f; RawKBRotation.Z = 1.0f; RawKBRotation.X = 0.35f; UpdateRawInputs(); }
+	void OnDReleased() { if (RawKBTranslation.Y > 0.0f) { RawKBTranslation.Y = 0.0f; RawKBRotation.Z = 0.0f; RawKBRotation.X = 0.0f; UpdateRawInputs(); } }
+	void OnSpacePressed() { RawKBTranslation.Z = 1.0f; UpdateRawInputs(); }
+	void OnSpaceReleased() { if (RawKBTranslation.Z > 0.0f) { RawKBTranslation.Z = 0.0f; UpdateRawInputs(); } }
+	void OnCtrlPressed() { RawKBTranslation.Z = -1.0f; UpdateRawInputs(); }
+	void OnCtrlReleased() { if (RawKBTranslation.Z < 0.0f) { RawKBTranslation.Z = 0.0f; UpdateRawInputs(); } }
 };

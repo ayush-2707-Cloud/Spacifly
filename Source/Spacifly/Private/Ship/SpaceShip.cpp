@@ -13,6 +13,10 @@
 #include "InputActionValue.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "Kismet/GameplayStatics.h"
 
 ASpaceShip::ASpaceShip()
 {
@@ -21,6 +25,7 @@ ASpaceShip::ASpaceShip()
 	// 1. Root mesh: 6-DOF Newtonian body
 	ShipMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ShipMeshComponent"));
 	SetRootComponent(ShipMeshComponent);
+	ShipMeshComponent->SetMobility(EComponentMobility::Movable);
 
 	// Load standard engine placeholder mesh so the pawn immediately has geometry & physics collision
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshAsset(TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -36,13 +41,17 @@ ASpaceShip::ASpaceShip()
 		ShipMeshComponent->SetMaterial(0, BaseMatAsset.Object);
 	}
 
-	ShipMeshComponent->SetSimulatePhysics(true);
 	ShipMeshComponent->SetEnableGravity(false);
 	ShipMeshComponent->SetLinearDamping(0.0f);
 	ShipMeshComponent->SetAngularDamping(0.0f);
-	ShipMeshComponent->SetMassOverrideInKg(NAME_None, 5000.0f, true);
-	ShipMeshComponent->SetUseCCD(true);
 	ShipMeshComponent->SetCollisionProfileName(UCollisionProfile::Pawn_ProfileName);
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		ShipMeshComponent->SetSimulatePhysics(true);
+		ShipMeshComponent->SetMassOverrideInKg(NAME_None, 5000.0f, true);
+		ShipMeshComponent->SetUseCCD(true);
+	}
 
 	// 2. Propulsion and Flight Assist components
 	PropulsionComponent = CreateDefaultSubobject<UShipPropulsionComponent>(TEXT("PropulsionComponent"));
@@ -51,26 +60,42 @@ ASpaceShip::ASpaceShip()
 	// 3. Camera Setup: Jitter-free chase camera (no spring-arm lag, collision probe disabled to prevent ground clipping)
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(ShipMeshComponent);
-	CameraBoom->TargetArmLength = 1000.0f;
-	CameraBoom->SocketOffset = FVector(0.0f, 0.0f, 250.0f);
-	CameraBoom->SetRelativeRotation(FRotator(-12.0f, 0.0f, 0.0f));
+	CameraBoom->TargetArmLength = 4500.0f;
+	CameraBoom->SocketOffset = FVector(0.0f, 0.0f, 500.0f);
+	CameraOrbitRotation = FRotator(-12.0f, 0.0f, 0.0f);
+	CameraBoom->SetRelativeRotation(CameraOrbitRotation);
 	CameraBoom->bDoCollisionTest = false; // Prevents camera from collapsing into hull or terrain
 	CameraBoom->bEnableCameraLag = false;
 	CameraBoom->bEnableCameraRotationLag = false;
 	CameraBoom->bUsePawnControlRotation = false;
 	CameraBoom->bInheritPitch = true;
 	CameraBoom->bInheritYaw = true;
-	CameraBoom->bInheritRoll = true;
+	CameraBoom->bInheritRoll = false; // Don't roll camera with ship banking to prevent disorienting horizon tilt
 
 	ChaseCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));
 	ChaseCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	ChaseCamera->bUsePawnControlRotation = false;
+
+	// Use standard Histogram auto-exposure with gentle bias to preserve vibrant space nebulae without blowing out
+	ChaseCamera->PostProcessSettings.bOverride_AutoExposureMethod = true;
+	ChaseCamera->PostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
+	ChaseCamera->PostProcessSettings.bOverride_AutoExposureBias = true;
+	ChaseCamera->PostProcessSettings.AutoExposureBias = -0.5f;
+	ChaseCamera->PostProcessSettings.bOverride_AutoExposureMinBrightness = false;
+	ChaseCamera->PostProcessSettings.bOverride_AutoExposureMaxBrightness = false;
 
 	CockpitCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("CockpitCamera"));
 	CockpitCamera->SetupAttachment(ShipMeshComponent);
 	CockpitCamera->SetRelativeLocation(FVector(160.0f, 0.0f, 40.0f));
 	CockpitCamera->bUsePawnControlRotation = false;
 	CockpitCamera->SetActive(false);
+
+	CockpitCamera->PostProcessSettings.bOverride_AutoExposureMethod = true;
+	CockpitCamera->PostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
+	CockpitCamera->PostProcessSettings.bOverride_AutoExposureBias = true;
+	CockpitCamera->PostProcessSettings.AutoExposureBias = -0.5f;
+	CockpitCamera->PostProcessSettings.bOverride_AutoExposureMinBrightness = false;
+	CockpitCamera->PostProcessSettings.AutoExposureMaxBrightness = false;
 
 	// 4. Space Dust Motes: Peripheral velocity and zero-G drift cues
 	SpaceDustComponent = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SpaceDustComponent"));
@@ -84,6 +109,8 @@ ASpaceShip::ASpaceShip()
 	{
 		SpaceDustComponent->SetStaticMesh(SphereAsset);
 	}
+	// Automatically possess with local player 0 so flight controls work immediately
+	AutoPossessPlayer = EAutoReceiveInput::Player0;
 }
 
 void ASpaceShip::BeginPlay()
@@ -103,14 +130,9 @@ void ASpaceShip::BeginPlay()
 	if (ShipMeshComponent)
 	{
 		ShipMeshComponent->SetSimulatePhysics(true);
+		ShipMeshComponent->SetMassOverrideInKg(NAME_None, 5000.0f, true);
+		ShipMeshComponent->SetUseCCD(true);
 		ShipMeshComponent->WakeAllRigidBodies();
-
-		// Ensure ship spawns in open air floating above ground, not embedded in floor
-		const FVector CurrentLoc = GetActorLocation();
-		if (CurrentLoc.Z < 400.0f)
-		{
-			SetActorLocation(FVector(CurrentLoc.X, CurrentLoc.Y, 600.0f), false, nullptr, ETeleportType::TeleportPhysics);
-		}
 	}
 
 	if (ChaseCamera)
@@ -142,9 +164,14 @@ void ASpaceShip::BeginPlay()
 		}
 	}
 
-	// Add Enhanced Input Mapping Context to local player if provided
+	// Capture input immediately on play so keyboard and mouse are captured without requiring extra clicks
 	if (APlayerController* PlayerController = Cast<APlayerController>(Controller))
 	{
+		FInputModeGameOnly GameInputMode;
+		GameInputMode.SetConsumeCaptureMouseDown(true);
+		PlayerController->SetInputMode(GameInputMode);
+		PlayerController->bShowMouseCursor = false;
+
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
 		{
 			if (DefaultMappingContext)
@@ -152,6 +179,13 @@ void ASpaceShip::BeginPlay()
 				Subsystem->AddMappingContext(DefaultMappingContext, 0);
 			}
 		}
+	}
+
+	// Initialize camera orbit rotation from current SpringArm transform
+	if (CameraBoom)
+	{
+		CameraBoom->bUsePawnControlRotation = false;
+		CameraOrbitRotation = CameraBoom->GetRelativeRotation();
 	}
 
 	InitializeSpaceDust();
@@ -164,44 +198,86 @@ void ASpaceShip::Tick(float DeltaSeconds)
 
 	UpdateSpaceDust(DeltaSeconds);
 
-	// Direct hardware keyboard/mouse polling (guarantees immediate flight control without requiring input asset setup)
+	// Merge persistent key input with real-time hardware polling so W/S/A/D CANNOT be dropped or overwritten
+	FVector Translation = RawKBTranslation;
+	FVector Rotation = RawKBRotation;
+
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
-		FVector Translation = FVector::ZeroVector;
-		if (PC->IsInputKeyDown(EKeys::W)) Translation.X += 1.0f;
-		if (PC->IsInputKeyDown(EKeys::S)) Translation.X -= 1.0f;
-		if (PC->IsInputKeyDown(EKeys::D)) Translation.Y += 1.0f;
-		if (PC->IsInputKeyDown(EKeys::A)) Translation.Y -= 1.0f;
-		if (PC->IsInputKeyDown(EKeys::SpaceBar)) Translation.Z += 1.0f;
-		if (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::C)) Translation.Z -= 1.0f;
-
-		FVector Rotation = FVector::ZeroVector;
-
-		// Mouse pitch/yaw
-		float MouseX = 0.0f, MouseY = 0.0f;
-		PC->GetInputMouseDelta(MouseX, MouseY);
-		if (FMath::Abs(MouseX) > 0.001f || FMath::Abs(MouseY) > 0.001f)
+		// 1. Forward thrust (W)
+		if (PC->IsInputKeyDown(EKeys::W))
 		{
-			Rotation.Z += FMath::Clamp(MouseX * 0.15f, -1.0f, 1.0f); // Yaw
-			Rotation.Y -= FMath::Clamp(MouseY * 0.15f, -1.0f, 1.0f); // Pitch
+			Translation.X = FMath::Max(Translation.X, 1.0f);
 		}
 
-		// Arrow key fallback for pitch/yaw
-		if (PC->IsInputKeyDown(EKeys::Up)) Rotation.Y -= 1.0f;
-		if (PC->IsInputKeyDown(EKeys::Down)) Rotation.Y += 1.0f;
-		if (PC->IsInputKeyDown(EKeys::Right)) Rotation.Z += 1.0f;
-		if (PC->IsInputKeyDown(EKeys::Left)) Rotation.Z -= 1.0f;
-
-		// Roll keys (Q / E)
-		if (PC->IsInputKeyDown(EKeys::E)) Rotation.X += 1.0f;
-		if (PC->IsInputKeyDown(EKeys::Q)) Rotation.X -= 1.0f;
-
-		if (FlightAssistComponent)
+		// 2. Slow Down / Brake / Reverse (S)
+		const float CurrentSpeedMps = GetSpeedMps();
+		if (PC->IsInputKeyDown(EKeys::S))
 		{
-			FlightAssistComponent->SetRawLinearInput(Translation);
-			FlightAssistComponent->SetRawAngularInput(Rotation);
+			if (CurrentSpeedMps > 0.5f)
+			{
+				if (FlightAssistComponent)
+				{
+					FlightAssistComponent->SetBrake(true);
+				}
+				Translation.X = 0.0f;
+			}
+			else
+			{
+				Translation.X = FMath::Min(Translation.X, -0.6f);
+				if (FlightAssistComponent)
+				{
+					FlightAssistComponent->SetBrake(false);
+				}
+			}
 		}
+		else
+		{
+			if (FlightAssistComponent && !PC->IsInputKeyDown(EKeys::X))
+			{
+				FlightAssistComponent->SetBrake(false);
+			}
+		}
+
+		// 3. Turn Left (A) and Turn Right (D) with responsive banking and strafe
+		if (PC->IsInputKeyDown(EKeys::A))
+		{
+			Rotation.Z = FMath::Min(Rotation.Z, -1.0f);
+			Rotation.X = FMath::Min(Rotation.X, -0.35f);
+			Translation.Y = FMath::Min(Translation.Y, -0.4f);
+		}
+		if (PC->IsInputKeyDown(EKeys::D))
+		{
+			Rotation.Z = FMath::Max(Rotation.Z, 1.0f);
+			Rotation.X = FMath::Max(Rotation.X, 0.35f);
+			Translation.Y = FMath::Max(Translation.Y, 0.4f);
+		}
+
+		// 4. Vertical translation: Space (Up), LeftControl / C (Down)
+		if (PC->IsInputKeyDown(EKeys::SpaceBar)) Translation.Z = FMath::Max(Translation.Z, 1.0f);
+		if (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::C)) Translation.Z = FMath::Min(Translation.Z, -1.0f);
+
+		// 5. Pitch up / down (Arrow keys Up/Down)
+		if (PC->IsInputKeyDown(EKeys::Up)) Rotation.Y = -1.0f;
+		if (PC->IsInputKeyDown(EKeys::Down)) Rotation.Y = 1.0f;
+
+		// 6. Roll keys (Q / E)
+		if (PC->IsInputKeyDown(EKeys::E)) Rotation.X = 1.0f;
+		if (PC->IsInputKeyDown(EKeys::Q)) Rotation.X = -1.0f;
 	}
+
+	if (PropulsionComponent)
+	{
+		PropulsionComponent->SetLinearCommand(Translation);
+		PropulsionComponent->SetAngularCommand(Rotation);
+	}
+
+	if (FlightAssistComponent)
+	{
+		FlightAssistComponent->SetRawLinearInput(Translation);
+		FlightAssistComponent->SetRawAngularInput(Rotation);
+	}
+
 }
 
 void ASpaceShip::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -250,13 +326,32 @@ void ASpaceShip::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent
 		}
 	}
 
-	// 2. Direct Hardware Key Bindings (guarantees toggles work immediately without needing InputSettings)
+	// 2. Direct Hardware Key Bindings (guarantees toggles and flight keys work immediately without needing InputSettings)
+	PlayerInputComponent->BindKey(EKeys::W, IE_Pressed, this, &ASpaceShip::OnWPressed);
+	PlayerInputComponent->BindKey(EKeys::W, IE_Released, this, &ASpaceShip::OnWReleased);
+	PlayerInputComponent->BindKey(EKeys::S, IE_Pressed, this, &ASpaceShip::OnSPressed);
+	PlayerInputComponent->BindKey(EKeys::S, IE_Released, this, &ASpaceShip::OnSReleased);
+	PlayerInputComponent->BindKey(EKeys::A, IE_Pressed, this, &ASpaceShip::OnAPressed);
+	PlayerInputComponent->BindKey(EKeys::A, IE_Released, this, &ASpaceShip::OnAReleased);
+	PlayerInputComponent->BindKey(EKeys::D, IE_Pressed, this, &ASpaceShip::OnDPressed);
+	PlayerInputComponent->BindKey(EKeys::D, IE_Released, this, &ASpaceShip::OnDReleased);
+	PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ASpaceShip::OnSpacePressed);
+	PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Released, this, &ASpaceShip::OnSpaceReleased);
+	PlayerInputComponent->BindKey(EKeys::LeftControl, IE_Pressed, this, &ASpaceShip::OnCtrlPressed);
+	PlayerInputComponent->BindKey(EKeys::LeftControl, IE_Released, this, &ASpaceShip::OnCtrlReleased);
+
 	PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, this, &ASpaceShip::Input_ToggleFlightAssist);
 	PlayerInputComponent->BindKey(EKeys::B, IE_Pressed, this, &ASpaceShip::Input_ToggleLinearAssist);
 	PlayerInputComponent->BindKey(EKeys::X, IE_Pressed, this, &ASpaceShip::Input_BrakeStarted);
 	PlayerInputComponent->BindKey(EKeys::X, IE_Released, this, &ASpaceShip::Input_BrakeCompleted);
 	PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, this, &ASpaceShip::Input_ToggleRCS);
 	PlayerInputComponent->BindKey(EKeys::V, IE_Pressed, this, &ASpaceShip::ToggleCameraView);
+	PlayerInputComponent->BindKey(EKeys::M, IE_Pressed, this, &ASpaceShip::SwitchLevel);
+
+	// Mouse orbit camera controls
+	PlayerInputComponent->BindAxisKey(EKeys::MouseX, this, &ASpaceShip::Input_MouseX);
+	PlayerInputComponent->BindAxisKey(EKeys::MouseY, this, &ASpaceShip::Input_MouseY);
+	PlayerInputComponent->BindKey(EKeys::MiddleMouseButton, IE_Pressed, this, &ASpaceShip::ResetCameraView);
 
 	// 3. Fallback Legacy Axis/Action mappings
 	PlayerInputComponent->BindAxis(TEXT("MoveForward"), this, &ASpaceShip::KB_Forward);
@@ -345,8 +440,35 @@ void ASpaceShip::ToggleCameraView()
 	}
 }
 
+void ASpaceShip::SwitchLevel()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	FString CurrentMap = World->GetMapName();
+	CurrentMap.RemoveFromStart(World->StreamingLevelsPrefix);
+
+	if (CurrentMap.Contains(TEXT("ChaosFlightTest")) || CurrentMap.Contains(TEXT("Spaceship")))
+	{
+		UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/ThirdPerson/Lvl_ThirdPerson")));
+	}
+	else
+	{
+		UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Spacifly/Levels/ChaosFlightTest")));
+	}
+}
+
 void ASpaceShip::UpdateRawInputs()
 {
+	if (PropulsionComponent)
+	{
+		PropulsionComponent->SetLinearCommand(RawKBTranslation);
+		PropulsionComponent->SetAngularCommand(RawKBRotation);
+	}
+
 	if (FlightAssistComponent)
 	{
 		FlightAssistComponent->SetRawLinearInput(RawKBTranslation);
@@ -410,17 +532,29 @@ void ASpaceShip::KB_Roll(float Value)
 
 float ASpaceShip::GetSpeedMps() const
 {
-	return FlightAssistComponent ? FlightAssistComponent->GetSpeedMps() : 0.0f;
+	if (PropulsionComponent)
+	{
+		return PropulsionComponent->GetCurrentSpeedMps();
+	}
+	return 0.0f;
 }
 
 FVector ASpaceShip::GetLinearVelocityMps() const
 {
-	return FlightAssistComponent ? FlightAssistComponent->GetLocalLinearVelocityMps() : FVector::ZeroVector;
+	if (PropulsionComponent)
+	{
+		return PropulsionComponent->GetCurrentLinearVelocityMps();
+	}
+	return FVector::ZeroVector;
 }
 
 FVector ASpaceShip::GetAngularVelocityDeg() const
 {
-	return FlightAssistComponent ? FlightAssistComponent->GetLocalAngularVelocityDeg() : FVector::ZeroVector;
+	if (PropulsionComponent)
+	{
+		return PropulsionComponent->GetCurrentAngularVelocityDegS();
+	}
+	return FVector::ZeroVector;
 }
 
 bool ASpaceShip::IsAngularAssistActive() const
@@ -503,4 +637,32 @@ void ASpaceShip::UpdateSpaceDust(float DeltaSeconds)
 	}
 
 	SpaceDustComponent->MarkRenderStateDirty();
+}
+
+void ASpaceShip::Input_MouseX(float Value)
+{
+	if (FMath::Abs(Value) > 0.001f && CameraBoom)
+	{
+		CameraOrbitRotation.Yaw = FMath::Fmod(CameraOrbitRotation.Yaw + (Value * CameraMouseSensitivity), 360.0f);
+		CameraBoom->SetRelativeRotation(CameraOrbitRotation);
+	}
+}
+
+void ASpaceShip::Input_MouseY(float Value)
+{
+	if (FMath::Abs(Value) > 0.001f && CameraBoom)
+	{
+		const float InvertFactor = bInvertMouseY ? 1.0f : -1.0f;
+		CameraOrbitRotation.Pitch = FMath::Clamp(CameraOrbitRotation.Pitch + (Value * CameraMouseSensitivity * InvertFactor), -80.0f, 80.0f);
+		CameraBoom->SetRelativeRotation(CameraOrbitRotation);
+	}
+}
+
+void ASpaceShip::ResetCameraView()
+{
+	CameraOrbitRotation = FRotator(-12.0f, 0.0f, 0.0f);
+	if (CameraBoom)
+	{
+		CameraBoom->SetRelativeRotation(CameraOrbitRotation);
+	}
 }
