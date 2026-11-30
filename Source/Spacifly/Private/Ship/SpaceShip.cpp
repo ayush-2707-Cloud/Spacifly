@@ -109,6 +109,20 @@ ASpaceShip::ASpaceShip()
 	{
 		SpaceDustComponent->SetStaticMesh(SphereAsset);
 	}
+
+	// 5. Default Niagara Trail VFX
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ThrustVFXFinder(TEXT("/Game/Spacifly/VFX/NS_Spaceship_ThrustTrail.NS_Spaceship_ThrustTrail"));
+	if (ThrustVFXFinder.Succeeded())
+	{
+		ThrustBeamNiagaraSystem = ThrustVFXFinder.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> WingVFXFinder(TEXT("/Game/Spacifly/VFX/NS_Spaceship_WingRibbon.NS_Spaceship_WingRibbon"));
+	if (WingVFXFinder.Succeeded())
+	{
+		WingRibbonNiagaraSystem = WingVFXFinder.Object;
+	}
+
 	// Automatically possess with local player 0 so flight controls work immediately
 	AutoPossessPlayer = EAutoReceiveInput::Player0;
 }
@@ -871,19 +885,23 @@ void ASpaceShip::InitializeVFX()
 {
 	if (!ThrustBeamNiagaraSystem)
 	{
-		ThrustBeamNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Niagara/DefaultAssets/Templates/DynamicBeam.DynamicBeam"));
+		ThrustBeamNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Spacifly/VFX/NS_Spaceship_ThrustTrail.NS_Spaceship_ThrustTrail"));
 		if (!ThrustBeamNiagaraSystem)
 		{
-			ThrustBeamNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Niagara/DefaultAssets/DefaultSystem.DefaultSystem"));
+			ThrustBeamNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Variant_Platforming/VFX/NS_Jump_Trail.NS_Jump_Trail"));
 		}
 	}
 
 	if (!WingRibbonNiagaraSystem)
 	{
-		WingRibbonNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Niagara/DefaultAssets/Templates/LocationBasedRibbon.LocationBasedRibbon"));
+		WingRibbonNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Spacifly/VFX/NS_Spaceship_WingRibbon.NS_Spaceship_WingRibbon"));
+		if (!WingRibbonNiagaraSystem)
+		{
+			WingRibbonNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Variant_Platforming/VFX/NS_Jump_Trail.NS_Jump_Trail"));
+		}
 	}
 
-	// Spawn and attach beam emitters to the 3 active nozzles
+	// Spawn and attach beam ribbon emitters to the 3 active nozzles
 	for (FGimbalNozzleConfig& Config : NozzleConfigs)
 	{
 		if (!Config.bActiveGimbal || !Config.NozzleComponent)
@@ -907,27 +925,29 @@ void ASpaceShip::InitializeVFX()
 			if (BeamComp)
 			{
 				BeamComp->SetAutoActivate(true);
-				const FLinearColor LavenderColor = FLinearColor(0.7f, 0.35f, 1.0f, 1.0f) * 15.0f;
-				BeamComp->SetColorParameter(TEXT("BeamColor"), LavenderColor);
+				BeamComp->Activate(true);
+
+				// Radiant Lavender HDR color
+				const FLinearColor LavenderColor = FLinearColor(0.85f, 0.35f, 1.0f, 1.0f) * 35.0f;
+				BeamComp->SetColorParameter(TEXT("User.Color"), LavenderColor);
 				BeamComp->SetColorParameter(TEXT("Color"), LavenderColor);
+				BeamComp->SetVariableLinearColor(TEXT("User.Color"), LavenderColor);
+				BeamComp->SetVariableLinearColor(TEXT("Color"), LavenderColor);
 
 				if (Config.Group == ENozzleGimbalGroup::RearMain)
 				{
 					MainBeamVFX = BeamComp;
-					MainBeamVFX->SetFloatParameter(TEXT("BeamWidth"), 45.0f);
-					MainBeamVFX->SetFloatParameter(TEXT("BeamLength"), 800.0f);
+					MainBeamVFX->SetRelativeScale3D(FVector(3.5f, 3.5f, 3.5f));
 				}
 				else if (Config.Group == ENozzleGimbalGroup::RearLeft)
 				{
 					LeftBeamVFX = BeamComp;
-					LeftBeamVFX->SetFloatParameter(TEXT("BeamWidth"), 25.0f);
-					LeftBeamVFX->SetFloatParameter(TEXT("BeamLength"), 500.0f);
+					LeftBeamVFX->SetRelativeScale3D(FVector(2.2f, 2.2f, 2.2f));
 				}
 				else if (Config.Group == ENozzleGimbalGroup::RearRight)
 				{
 					RightBeamVFX = BeamComp;
-					RightBeamVFX->SetFloatParameter(TEXT("BeamWidth"), 25.0f);
-					RightBeamVFX->SetFloatParameter(TEXT("BeamLength"), 500.0f);
+					RightBeamVFX->SetRelativeScale3D(FVector(2.2f, 2.2f, 2.2f));
 				}
 			}
 		}
@@ -937,10 +957,10 @@ void ASpaceShip::InitializeVFX()
 	if (WingRibbonNiagaraSystem && ShipMeshComponent)
 	{
 		const TArray<FVector> WingOffsets = {
-			FVector(-150.0f, -320.0f, 20.0f),  // Left wing upper trailing edge
-			FVector(-150.0f, -320.0f, -15.0f), // Left wing lower trailing edge
-			FVector(-150.0f,  320.0f, 20.0f),  // Right wing upper trailing edge
-			FVector(-150.0f,  320.0f, -15.0f)  // Right wing lower trailing edge
+			FVector(-6500.0f, -4500.0f, 2350.0f), // Left wing upper trailing edge
+			FVector(-6500.0f, -4500.0f, 2150.0f), // Left wing lower trailing edge
+			FVector(-6500.0f,  4500.0f, 2350.0f), // Right wing upper trailing edge
+			FVector(-6500.0f,  4500.0f, 2150.0f)  // Right wing lower trailing edge
 		};
 
 		for (const FVector& Offset : WingOffsets)
@@ -950,7 +970,7 @@ void ASpaceShip::InitializeVFX()
 				ShipMeshComponent,
 				NAME_None,
 				Offset,
-				FRotator::ZeroRotator,
+				FRotator(0.0f, 180.0f, 0.0f),
 				EAttachLocation::KeepRelativeOffset,
 				false
 			);
@@ -958,9 +978,14 @@ void ASpaceShip::InitializeVFX()
 			if (RibbonComp)
 			{
 				RibbonComp->SetAutoActivate(true);
-				const FLinearColor LavenderRibbon = FLinearColor(0.6f, 0.25f, 1.0f, 0.8f) * 8.0f;
-				RibbonComp->SetColorParameter(TEXT("RibbonColor"), LavenderRibbon);
+				RibbonComp->Activate(true);
+				RibbonComp->SetRelativeScale3D(FVector(1.8f, 1.8f, 1.8f));
+
+				const FLinearColor LavenderRibbon = FLinearColor(0.7f, 0.25f, 1.0f, 0.9f) * 20.0f;
+				RibbonComp->SetColorParameter(TEXT("User.Color"), LavenderRibbon);
 				RibbonComp->SetColorParameter(TEXT("Color"), LavenderRibbon);
+				RibbonComp->SetVariableLinearColor(TEXT("User.Color"), LavenderRibbon);
+				RibbonComp->SetVariableLinearColor(TEXT("Color"), LavenderRibbon);
 				WingRibbonVFX.Add(RibbonComp);
 			}
 		}
@@ -969,32 +994,32 @@ void ASpaceShip::InitializeVFX()
 
 void ASpaceShip::UpdateVFX(float DeltaSeconds, float Throttle)
 {
-	const float TargetIntensity = FMath::Max(0.2f, Throttle); // Idle minimum glow of 20%
-	const float BaseLengthMain = 800.0f * TargetIntensity;
-	const float BaseLengthSide = 500.0f * TargetIntensity;
+	const float TargetIntensity = FMath::Max(0.25f, Throttle); // Idle minimum glow of 25%
+	const FLinearColor LavenderMain = FLinearColor(0.85f, 0.35f, 1.0f, 1.0f) * (35.0f * TargetIntensity);
+	const FLinearColor LavenderWing = FLinearColor(0.7f, 0.25f, 1.0f, 0.9f) * (20.0f * TargetIntensity);
 
 	if (MainBeamVFX && MainBeamVFX->IsActive())
 	{
-		MainBeamVFX->SetFloatParameter(TEXT("Throttle"), TargetIntensity);
-		MainBeamVFX->SetFloatParameter(TEXT("BeamLength"), BaseLengthMain);
+		MainBeamVFX->SetVariableLinearColor(TEXT("User.Color"), LavenderMain);
+		MainBeamVFX->SetVariableLinearColor(TEXT("Color"), LavenderMain);
 	}
 	if (LeftBeamVFX && LeftBeamVFX->IsActive())
 	{
-		LeftBeamVFX->SetFloatParameter(TEXT("Throttle"), TargetIntensity);
-		LeftBeamVFX->SetFloatParameter(TEXT("BeamLength"), BaseLengthSide);
+		LeftBeamVFX->SetVariableLinearColor(TEXT("User.Color"), LavenderMain);
+		LeftBeamVFX->SetVariableLinearColor(TEXT("Color"), LavenderMain);
 	}
 	if (RightBeamVFX && RightBeamVFX->IsActive())
 	{
-		RightBeamVFX->SetFloatParameter(TEXT("Throttle"), TargetIntensity);
-		RightBeamVFX->SetFloatParameter(TEXT("BeamLength"), BaseLengthSide);
+		RightBeamVFX->SetVariableLinearColor(TEXT("User.Color"), LavenderMain);
+		RightBeamVFX->SetVariableLinearColor(TEXT("Color"), LavenderMain);
 	}
 
 	for (UNiagaraComponent* Ribbon : WingRibbonVFX)
 	{
 		if (Ribbon && Ribbon->IsActive())
 		{
-			Ribbon->SetFloatParameter(TEXT("Throttle"), TargetIntensity);
-			Ribbon->SetFloatParameter(TEXT("SpawnRate"), TargetIntensity > 0.3f ? 50.0f : 10.0f);
+			Ribbon->SetVariableLinearColor(TEXT("User.Color"), LavenderWing);
+			Ribbon->SetVariableLinearColor(TEXT("Color"), LavenderWing);
 		}
 	}
 }
