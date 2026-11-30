@@ -189,6 +189,8 @@ void ASpaceShip::BeginPlay()
 	}
 
 	InitializeSpaceDust();
+	InitializeNozzleConfigs();
+	InitializeVFX();
 	PreviousShipLocation = GetActorLocation();
 }
 
@@ -266,18 +268,25 @@ void ASpaceShip::Tick(float DeltaSeconds)
 		if (PC->IsInputKeyDown(EKeys::Q)) Rotation.X = -1.0f;
 	}
 
+	// Dynamic thrust-vectoring nozzle gimbals and physical rotational lag
+	FVector LaggedRotation = Rotation;
+	UpdateThrustVectoring(DeltaSeconds, Rotation, LaggedRotation);
+
 	if (PropulsionComponent)
 	{
 		PropulsionComponent->SetLinearCommand(Translation);
-		PropulsionComponent->SetAngularCommand(Rotation);
+		PropulsionComponent->SetAngularCommand(LaggedRotation);
 	}
 
 	if (FlightAssistComponent)
 	{
 		FlightAssistComponent->SetRawLinearInput(Translation);
-		FlightAssistComponent->SetRawAngularInput(Rotation);
+		FlightAssistComponent->SetRawAngularInput(LaggedRotation);
 	}
 
+	// Update lavender exhaust beam & ribbon VFX
+	const float ForwardThrottle = FMath::Clamp(Translation.X, 0.0f, 1.0f);
+	UpdateVFX(DeltaSeconds, ForwardThrottle);
 }
 
 void ASpaceShip::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -664,5 +673,299 @@ void ASpaceShip::ResetCameraView()
 	if (CameraBoom)
 	{
 		CameraBoom->SetRelativeRotation(CameraOrbitRotation);
+	}
+}
+
+FVector ASpaceShip::GetNormalizedGimbalDeflection() const
+{
+	if (MaxNozzleGimbalAngle <= 0.001f)
+	{
+		return FVector::ZeroVector;
+	}
+
+	return FVector(
+		0.0f,
+		FMath::Clamp(CurrentGimbalDeflection.Pitch / MaxNozzleGimbalAngle, -1.0f, 1.0f),
+		FMath::Clamp(CurrentGimbalDeflection.Yaw / MaxNozzleGimbalAngle, -1.0f, 1.0f)
+	);
+}
+
+void ASpaceShip::InitializeNozzleConfigs()
+{
+	// Auto-populate the 3 active rear nozzles and 2 deferred lower ventral nozzles if array is empty
+	if (NozzleConfigs.Num() == 0)
+	{
+		FGimbalNozzleConfig MainConfig;
+		MainConfig.Group = ENozzleGimbalGroup::RearMain;
+		MainConfig.ComponentName = TEXT("Rear_Main_Nozzel");
+		MainConfig.bActiveGimbal = true;
+		MainConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
+		MainConfig.ExhaustOffset = FVector(-120.0f, 0.0f, 0.0f);
+		NozzleConfigs.Add(MainConfig);
+
+		FGimbalNozzleConfig LeftConfig;
+		LeftConfig.Group = ENozzleGimbalGroup::RearLeft;
+		LeftConfig.ComponentName = TEXT("Left_rear_Nozzel");
+		LeftConfig.bActiveGimbal = true;
+		LeftConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
+		LeftConfig.ExhaustOffset = FVector(-80.0f, 0.0f, 0.0f);
+		NozzleConfigs.Add(LeftConfig);
+
+		FGimbalNozzleConfig RightConfig;
+		RightConfig.Group = ENozzleGimbalGroup::RearRight;
+		RightConfig.ComponentName = TEXT("Right_rear_Nozzel");
+		RightConfig.bActiveGimbal = true;
+		RightConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
+		RightConfig.ExhaustOffset = FVector(-80.0f, 0.0f, 0.0f);
+		NozzleConfigs.Add(RightConfig);
+
+		// Deferred lower ventral nozzles (registered with bActiveGimbal = false for milestone M2)
+		FGimbalNozzleConfig LowerLeftConfig;
+		LowerLeftConfig.Group = ENozzleGimbalGroup::VentralLower;
+		LowerLeftConfig.ComponentName = TEXT("Lower_Left_Nozzel");
+		LowerLeftConfig.bActiveGimbal = false;
+		LowerLeftConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
+		LowerLeftConfig.ExhaustOffset = FVector(-40.0f, 0.0f, 0.0f);
+		NozzleConfigs.Add(LowerLeftConfig);
+
+		FGimbalNozzleConfig LowerRightConfig;
+		LowerRightConfig.Group = ENozzleGimbalGroup::VentralLower;
+		LowerRightConfig.ComponentName = TEXT("Lower_Right_Nozzel");
+		LowerRightConfig.bActiveGimbal = false;
+		LowerRightConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
+		LowerRightConfig.ExhaustOffset = FVector(-40.0f, 0.0f, 0.0f);
+		NozzleConfigs.Add(LowerRightConfig);
+	}
+
+	TArray<USceneComponent*> AllSceneComps;
+	GetComponents<USceneComponent>(AllSceneComps);
+
+	for (FGimbalNozzleConfig& Config : NozzleConfigs)
+	{
+		if (!Config.NozzleComponent)
+		{
+			const FString TargetName = Config.ComponentName.ToString();
+			for (USceneComponent* Comp : AllSceneComps)
+			{
+				if (!Comp || Comp == RootComponent) continue;
+
+				const FString CompName = Comp->GetName();
+				UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(Comp);
+				const FString MeshName = (SMC && SMC->GetStaticMesh()) ? SMC->GetStaticMesh()->GetName() : TEXT("");
+
+				const bool bMatchesName = CompName.Contains(TargetName, ESearchCase::IgnoreCase) ||
+					MeshName.Contains(TargetName, ESearchCase::IgnoreCase);
+
+				const bool bFuzzyLeft = TargetName.Contains(TEXT("Left")) && CompName.Contains(TEXT("left"), ESearchCase::IgnoreCase) && !CompName.Contains(TEXT("Lower"), ESearchCase::IgnoreCase) && (CompName.Contains(TEXT("Nozzel"), ESearchCase::IgnoreCase) || MeshName.Contains(TEXT("Nozzel"), ESearchCase::IgnoreCase));
+				const bool bFuzzyRight = TargetName.Contains(TEXT("Right")) && CompName.Contains(TEXT("right"), ESearchCase::IgnoreCase) && !CompName.Contains(TEXT("Lower"), ESearchCase::IgnoreCase) && (CompName.Contains(TEXT("Nozzel"), ESearchCase::IgnoreCase) || MeshName.Contains(TEXT("Nozzel"), ESearchCase::IgnoreCase));
+				const bool bFuzzyMain = TargetName.Contains(TEXT("Main")) && (CompName.Contains(TEXT("Nozzel"), ESearchCase::IgnoreCase) || MeshName.Contains(TEXT("Nozzel"), ESearchCase::IgnoreCase)) && !CompName.Contains(TEXT("left"), ESearchCase::IgnoreCase) && !CompName.Contains(TEXT("right"), ESearchCase::IgnoreCase);
+
+				if (bMatchesName || bFuzzyLeft || bFuzzyRight || bFuzzyMain)
+				{
+					Config.NozzleComponent = Comp;
+					Config.BaseRestRotation = Comp->GetRelativeRotation();
+					break;
+				}
+			}
+		}
+		else
+		{
+			Config.BaseRestRotation = Config.NozzleComponent->GetRelativeRotation();
+		}
+	}
+}
+
+void ASpaceShip::UpdateThrustVectoring(float DeltaSeconds, const FVector& CommandedRotation, FVector& OutLaggedRotation)
+{
+	// CommandedRotation: X = Roll, Y = Pitch, Z = Yaw
+	// Opposite Causality Law:
+	// Pitch Up (Ship nose pitches up): Nozzles rotate downward (up to -25° local pitch)
+	// Pitch Down (Ship nose pitches down): Nozzles rotate upward (up to +25° local pitch)
+	float TargetPitch = CommandedRotation.Y * MaxNozzleGimbalAngle;
+	if (bInvertNozzlePitch)
+	{
+		TargetPitch = -TargetPitch;
+	}
+
+	// Yaw Left (Ship nose turns left): Nozzles rotate right (up to +25° local yaw)
+	// Yaw Right (Ship nose turns right): Nozzles rotate left (up to -25° local yaw)
+	float TargetYaw = -CommandedRotation.Z * MaxNozzleGimbalAngle;
+	if (bInvertNozzleYaw)
+	{
+		TargetYaw = -TargetYaw;
+	}
+
+	// Conical vector limit: Clamp combined Pitch + Yaw within 25-degree cone
+	const float DeflectionMag = FMath::Sqrt(TargetPitch * TargetPitch + TargetYaw * TargetYaw);
+	if (DeflectionMag > MaxNozzleGimbalAngle && DeflectionMag > 0.001f)
+	{
+		const float Scale = MaxNozzleGimbalAngle / DeflectionMag;
+		TargetPitch *= Scale;
+		TargetYaw *= Scale;
+	}
+
+	TargetGimbalDeflection = FRotator(TargetPitch, TargetYaw, 0.0f);
+
+	// Phase 1: Smooth mechanical servo actuation (RInterpTo)
+	CurrentGimbalDeflection = FMath::RInterpTo(CurrentGimbalDeflection, TargetGimbalDeflection, DeltaSeconds, NozzleGimbalInterpSpeed);
+
+	// Apply rotation to active nozzles relative to their neutral rest rotation
+	for (FGimbalNozzleConfig& Config : NozzleConfigs)
+	{
+		if (Config.bActiveGimbal && Config.NozzleComponent)
+		{
+			Config.CurrentDeflection = CurrentGimbalDeflection;
+			Config.NozzleComponent->SetRelativeRotation(Config.BaseRestRotation + CurrentGimbalDeflection);
+		}
+	}
+
+	// Phase 2: Delayed Rotational Inertia
+	// Scale applied angular torque by the current normalized deflection of the nozzles
+	OutLaggedRotation = CommandedRotation;
+
+	if (!FMath::IsNearlyZero(CommandedRotation.Z, 0.01f) && MaxNozzleGimbalAngle > 0.1f)
+	{
+		const float YawDeflectionRatio = FMath::Clamp(FMath::Abs(CurrentGimbalDeflection.Yaw) / MaxNozzleGimbalAngle, 0.0f, 1.0f);
+		// Baseline 10% authority ramping to 100% as nozzles reach full deflection (~0.18s)
+		const float LagFactor = FMath::Lerp(0.10f, 1.0f, YawDeflectionRatio);
+		OutLaggedRotation.Z *= LagFactor;
+	}
+
+	if (!FMath::IsNearlyZero(CommandedRotation.Y, 0.01f) && MaxNozzleGimbalAngle > 0.1f)
+	{
+		const float PitchDeflectionRatio = FMath::Clamp(FMath::Abs(CurrentGimbalDeflection.Pitch) / MaxNozzleGimbalAngle, 0.0f, 1.0f);
+		const float LagFactor = FMath::Lerp(0.10f, 1.0f, PitchDeflectionRatio);
+		OutLaggedRotation.Y *= LagFactor;
+	}
+}
+
+void ASpaceShip::InitializeVFX()
+{
+	if (!ThrustBeamNiagaraSystem)
+	{
+		ThrustBeamNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Niagara/DefaultAssets/Templates/DynamicBeam.DynamicBeam"));
+		if (!ThrustBeamNiagaraSystem)
+		{
+			ThrustBeamNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Niagara/DefaultAssets/DefaultSystem.DefaultSystem"));
+		}
+	}
+
+	if (!WingRibbonNiagaraSystem)
+	{
+		WingRibbonNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Niagara/DefaultAssets/Templates/LocationBasedRibbon.LocationBasedRibbon"));
+	}
+
+	// Spawn and attach beam emitters to the 3 active nozzles
+	for (FGimbalNozzleConfig& Config : NozzleConfigs)
+	{
+		if (!Config.bActiveGimbal || !Config.NozzleComponent)
+		{
+			continue;
+		}
+
+		if (ThrustBeamNiagaraSystem)
+		{
+			UNiagaraComponent* BeamComp = UNiagaraFunctionLibrary::SpawnSystemAttached(
+				ThrustBeamNiagaraSystem,
+				Config.NozzleComponent,
+				NAME_None,
+				Config.ExhaustOffset,
+				FRotator(0.0f, 180.0f, 0.0f), // Orient backward along exhaust vector
+				EAttachLocation::KeepRelativeOffset,
+				false
+			);
+
+			if (BeamComp)
+			{
+				BeamComp->SetAutoActivate(true);
+				const FLinearColor LavenderColor = FLinearColor(0.7f, 0.35f, 1.0f, 1.0f) * 15.0f;
+				BeamComp->SetColorParameter(TEXT("BeamColor"), LavenderColor);
+				BeamComp->SetColorParameter(TEXT("Color"), LavenderColor);
+
+				if (Config.Group == ENozzleGimbalGroup::RearMain)
+				{
+					MainBeamVFX = BeamComp;
+					MainBeamVFX->SetFloatParameter(TEXT("BeamWidth"), 45.0f);
+					MainBeamVFX->SetFloatParameter(TEXT("BeamLength"), 800.0f);
+				}
+				else if (Config.Group == ENozzleGimbalGroup::RearLeft)
+				{
+					LeftBeamVFX = BeamComp;
+					LeftBeamVFX->SetFloatParameter(TEXT("BeamWidth"), 25.0f);
+					LeftBeamVFX->SetFloatParameter(TEXT("BeamLength"), 500.0f);
+				}
+				else if (Config.Group == ENozzleGimbalGroup::RearRight)
+				{
+					RightBeamVFX = BeamComp;
+					RightBeamVFX->SetFloatParameter(TEXT("BeamWidth"), 25.0f);
+					RightBeamVFX->SetFloatParameter(TEXT("BeamLength"), 500.0f);
+				}
+			}
+		}
+	}
+
+	// Spawn wing trailing edge ribbons
+	if (WingRibbonNiagaraSystem && ShipMeshComponent)
+	{
+		const TArray<FVector> WingOffsets = {
+			FVector(-150.0f, -320.0f, 20.0f),  // Left wing upper trailing edge
+			FVector(-150.0f, -320.0f, -15.0f), // Left wing lower trailing edge
+			FVector(-150.0f,  320.0f, 20.0f),  // Right wing upper trailing edge
+			FVector(-150.0f,  320.0f, -15.0f)  // Right wing lower trailing edge
+		};
+
+		for (const FVector& Offset : WingOffsets)
+		{
+			UNiagaraComponent* RibbonComp = UNiagaraFunctionLibrary::SpawnSystemAttached(
+				WingRibbonNiagaraSystem,
+				ShipMeshComponent,
+				NAME_None,
+				Offset,
+				FRotator::ZeroRotator,
+				EAttachLocation::KeepRelativeOffset,
+				false
+			);
+
+			if (RibbonComp)
+			{
+				RibbonComp->SetAutoActivate(true);
+				const FLinearColor LavenderRibbon = FLinearColor(0.6f, 0.25f, 1.0f, 0.8f) * 8.0f;
+				RibbonComp->SetColorParameter(TEXT("RibbonColor"), LavenderRibbon);
+				RibbonComp->SetColorParameter(TEXT("Color"), LavenderRibbon);
+				WingRibbonVFX.Add(RibbonComp);
+			}
+		}
+	}
+}
+
+void ASpaceShip::UpdateVFX(float DeltaSeconds, float Throttle)
+{
+	const float TargetIntensity = FMath::Max(0.2f, Throttle); // Idle minimum glow of 20%
+	const float BaseLengthMain = 800.0f * TargetIntensity;
+	const float BaseLengthSide = 500.0f * TargetIntensity;
+
+	if (MainBeamVFX && MainBeamVFX->IsActive())
+	{
+		MainBeamVFX->SetFloatParameter(TEXT("Throttle"), TargetIntensity);
+		MainBeamVFX->SetFloatParameter(TEXT("BeamLength"), BaseLengthMain);
+	}
+	if (LeftBeamVFX && LeftBeamVFX->IsActive())
+	{
+		LeftBeamVFX->SetFloatParameter(TEXT("Throttle"), TargetIntensity);
+		LeftBeamVFX->SetFloatParameter(TEXT("BeamLength"), BaseLengthSide);
+	}
+	if (RightBeamVFX && RightBeamVFX->IsActive())
+	{
+		RightBeamVFX->SetFloatParameter(TEXT("Throttle"), TargetIntensity);
+		RightBeamVFX->SetFloatParameter(TEXT("BeamLength"), BaseLengthSide);
+	}
+
+	for (UNiagaraComponent* Ribbon : WingRibbonVFX)
+	{
+		if (Ribbon && Ribbon->IsActive())
+		{
+			Ribbon->SetFloatParameter(TEXT("Throttle"), TargetIntensity);
+			Ribbon->SetFloatParameter(TEXT("SpawnRate"), TargetIntensity > 0.3f ? 50.0f : 10.0f);
+		}
 	}
 }

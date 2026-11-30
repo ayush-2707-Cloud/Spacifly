@@ -20,6 +20,45 @@ class UInputMappingContext;
 class UInputAction;
 struct FInputActionValue;
 
+UENUM(BlueprintType)
+enum class ENozzleGimbalGroup : uint8
+{
+	RearMain     UMETA(DisplayName = "Rear Main Nozzle"),
+	RearLeft     UMETA(DisplayName = "Rear Left Nozzle"),
+	RearRight    UMETA(DisplayName = "Rear Right Nozzle"),
+	VentralLower UMETA(DisplayName = "Ventral Lower Nozzle (Deferred)")
+};
+
+USTRUCT(BlueprintType)
+struct FGimbalNozzleConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nozzle")
+	ENozzleGimbalGroup Group = ENozzleGimbalGroup::RearMain;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nozzle")
+	FName ComponentName = NAME_None;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Nozzle")
+	TObjectPtr<USceneComponent> NozzleComponent = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Nozzle")
+	FRotator BaseRestRotation = FRotator::ZeroRotator;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Nozzle")
+	FRotator CurrentDeflection = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nozzle")
+	bool bActiveGimbal = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nozzle")
+	float MaxDeflectionAngle = 25.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nozzle")
+	FVector ExhaustOffset = FVector(-60.0f, 0.0f, 0.0f);
+};
+
 /**
  * 6-DOF Newtonian Physics Ship Pawn for Spacifly.
  * Pure Chaos-physics driven body with Zero damping, 5,000 kg mass, and Continuous Collision Detection.
@@ -152,6 +191,75 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Ship|Telemetry")
 	bool IsCockpitView() const { return bCockpitViewActive; }
+
+	/** Configured nozzle gimbals */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Nozzles")
+	TArray<FGimbalNozzleConfig> NozzleConfigs;
+
+	/** Maximum angular deflection for active rear nozzles (default 25 degrees) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Nozzles", meta = (ClampMin = "5.0", ClampMax = "45.0"))
+	float MaxNozzleGimbalAngle = 25.0f;
+
+	/** Mechanical gimbal servo interpolation speed (higher = faster response) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Nozzles", meta = (ClampMin = "5.0", ClampMax = "40.0"))
+	float NozzleGimbalInterpSpeed = 16.0f;
+
+	/** Current deflection angles of the rear gimbals relative to rest */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|Nozzles")
+	FRotator CurrentGimbalDeflection = FRotator::ZeroRotator;
+
+	/** Target deflection angles commanded by input */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|Nozzles")
+	FRotator TargetGimbalDeflection = FRotator::ZeroRotator;
+
+	/** Invert Pitch direction for nozzle vectoring (default false: Pitch Up tilts nozzles down) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Nozzles")
+	bool bInvertNozzlePitch = false;
+
+	/** Invert Yaw direction for nozzle vectoring (default false: Yaw Left tilts nozzles right) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Nozzles")
+	bool bInvertNozzleYaw = false;
+
+	/** Niagara system for primary lavender engine exhaust beam */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|VFX")
+	TObjectPtr<UNiagaraSystem> ThrustBeamNiagaraSystem;
+
+	/** Niagara system for trailing edge wing ribbon trails */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|VFX")
+	TObjectPtr<UNiagaraSystem> WingRibbonNiagaraSystem;
+
+	/** Niagara component for central main thruster */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|VFX")
+	TObjectPtr<UNiagaraComponent> MainBeamVFX;
+
+	/** Niagara component for left thruster */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|VFX")
+	TObjectPtr<UNiagaraComponent> LeftBeamVFX;
+
+	/** Niagara component for right thruster */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|VFX")
+	TObjectPtr<UNiagaraComponent> RightBeamVFX;
+
+	/** Niagara components for wing trailing edges */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|VFX")
+	TArray<TObjectPtr<UNiagaraComponent>> WingRibbonVFX;
+
+	/** Current normalized deflection vector: X = Roll (0), Y = Pitch deflection (-1..1), Z = Yaw deflection (-1..1) */
+	UFUNCTION(BlueprintPure, Category = "Ship|Nozzles")
+	FVector GetNormalizedGimbalDeflection() const;
+
+	/** Helper to initialize or re-bind nozzle scene components and default configs */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Nozzles")
+	void InitializeNozzleConfigs();
+
+	/** Helper to update nozzle rotation transforms and rotational lag in Tick */
+	void UpdateThrustVectoring(float DeltaSeconds, const FVector& CommandedRotation, FVector& OutLaggedRotation);
+
+	/** Helper to initialize Niagara exhaust beam and wing ribbons */
+	void InitializeVFX();
+
+	/** Helper to update Niagara parameters (throttle, colors) in Tick */
+	void UpdateVFX(float DeltaSeconds, float Throttle);
 
 protected:
 	virtual void BeginPlay() override;
