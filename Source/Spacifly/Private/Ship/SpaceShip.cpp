@@ -700,7 +700,7 @@ void ASpaceShip::InitializeNozzleConfigs()
 		MainConfig.ComponentName = TEXT("Rear_Main_Nozzel");
 		MainConfig.bActiveGimbal = true;
 		MainConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
-		MainConfig.ExhaustOffset = FVector(-120.0f, 0.0f, 0.0f);
+		MainConfig.ExhaustOffset = FVector(-1200.0f, 0.0f, 0.0f);
 		NozzleConfigs.Add(MainConfig);
 
 		FGimbalNozzleConfig LeftConfig;
@@ -708,7 +708,7 @@ void ASpaceShip::InitializeNozzleConfigs()
 		LeftConfig.ComponentName = TEXT("Left_rear_Nozzel");
 		LeftConfig.bActiveGimbal = true;
 		LeftConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
-		LeftConfig.ExhaustOffset = FVector(-80.0f, 0.0f, 0.0f);
+		LeftConfig.ExhaustOffset = FVector(-1500.0f, 0.0f, 0.0f);
 		NozzleConfigs.Add(LeftConfig);
 
 		FGimbalNozzleConfig RightConfig;
@@ -716,7 +716,7 @@ void ASpaceShip::InitializeNozzleConfigs()
 		RightConfig.ComponentName = TEXT("Right_rear_Nozzel");
 		RightConfig.bActiveGimbal = true;
 		RightConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
-		RightConfig.ExhaustOffset = FVector(-80.0f, 0.0f, 0.0f);
+		RightConfig.ExhaustOffset = FVector(-1500.0f, 0.0f, 0.0f);
 		NozzleConfigs.Add(RightConfig);
 
 		// Deferred lower ventral nozzles (registered with bActiveGimbal = false for milestone M2)
@@ -725,7 +725,7 @@ void ASpaceShip::InitializeNozzleConfigs()
 		LowerLeftConfig.ComponentName = TEXT("Lower_Left_Nozzel");
 		LowerLeftConfig.bActiveGimbal = false;
 		LowerLeftConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
-		LowerLeftConfig.ExhaustOffset = FVector(-40.0f, 0.0f, 0.0f);
+		LowerLeftConfig.ExhaustOffset = FVector(-720.0f, 0.0f, 0.0f);
 		NozzleConfigs.Add(LowerLeftConfig);
 
 		FGimbalNozzleConfig LowerRightConfig;
@@ -733,7 +733,7 @@ void ASpaceShip::InitializeNozzleConfigs()
 		LowerRightConfig.ComponentName = TEXT("Lower_Right_Nozzel");
 		LowerRightConfig.bActiveGimbal = false;
 		LowerRightConfig.MaxDeflectionAngle = MaxNozzleGimbalAngle;
-		LowerRightConfig.ExhaustOffset = FVector(-40.0f, 0.0f, 0.0f);
+		LowerRightConfig.ExhaustOffset = FVector(-720.0f, 0.0f, 0.0f);
 		NozzleConfigs.Add(LowerRightConfig);
 	}
 
@@ -763,14 +763,33 @@ void ASpaceShip::InitializeNozzleConfigs()
 				if (bMatchesName || bFuzzyLeft || bFuzzyRight || bFuzzyMain)
 				{
 					Config.NozzleComponent = Comp;
+					Config.BaseRestLocation = Comp->GetRelativeLocation();
 					Config.BaseRestRotation = Comp->GetRelativeRotation();
+
+					// If PivotOffset not explicitly set, auto-derive from StaticMesh bounding box center
+					if (Config.PivotOffset.IsNearlyZero() && SMC && SMC->GetStaticMesh())
+					{
+						Config.PivotOffset = SMC->GetStaticMesh()->GetBounds().Origin;
+					}
 					break;
 				}
 			}
 		}
 		else
 		{
+			Config.BaseRestLocation = Config.NozzleComponent->GetRelativeLocation();
 			Config.BaseRestRotation = Config.NozzleComponent->GetRelativeRotation();
+
+			if (Config.PivotOffset.IsNearlyZero())
+			{
+				if (UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(Config.NozzleComponent))
+				{
+					if (SMC->GetStaticMesh())
+					{
+						Config.PivotOffset = SMC->GetStaticMesh()->GetBounds().Origin;
+					}
+				}
+			}
 		}
 	}
 }
@@ -779,17 +798,17 @@ void ASpaceShip::UpdateThrustVectoring(float DeltaSeconds, const FVector& Comman
 {
 	// CommandedRotation: X = Roll, Y = Pitch, Z = Yaw
 	// Opposite Causality Law:
-	// Pitch Up (Ship nose pitches up): Nozzles rotate downward (up to -25° local pitch)
-	// Pitch Down (Ship nose pitches down): Nozzles rotate upward (up to +25° local pitch)
-	float TargetPitch = CommandedRotation.Y * MaxNozzleGimbalAngle;
+	// Pitch Up (CommandedRotation.Y < 0, Nose Up): Nozzle directs exhaust DOWNWARD (+Pitch rotation tilts -X exhaust toward -Z)
+	// Pitch Down (CommandedRotation.Y > 0, Nose Down): Nozzle directs exhaust UPWARD (-Pitch rotation tilts -X exhaust toward +Z)
+	float TargetPitch = -CommandedRotation.Y * MaxNozzleGimbalAngle;
 	if (bInvertNozzlePitch)
 	{
 		TargetPitch = -TargetPitch;
 	}
 
-	// Yaw Left (Ship nose turns left): Nozzles rotate right (up to +25° local yaw)
-	// Yaw Right (Ship nose turns right): Nozzles rotate left (up to -25° local yaw)
-	float TargetYaw = -CommandedRotation.Z * MaxNozzleGimbalAngle;
+	// Yaw Left (CommandedRotation.Z < 0, Turn Left): Nozzle directs exhaust RIGHT (-Yaw rotation tilts -X exhaust toward +Y)
+	// Yaw Right (CommandedRotation.Z > 0, Turn Right): Nozzle directs exhaust LEFT (+Yaw rotation tilts -X exhaust toward -Y)
+	float TargetYaw = CommandedRotation.Z * MaxNozzleGimbalAngle;
 	if (bInvertNozzleYaw)
 	{
 		TargetYaw = -TargetYaw;
@@ -809,13 +828,22 @@ void ASpaceShip::UpdateThrustVectoring(float DeltaSeconds, const FVector& Comman
 	// Phase 1: Smooth mechanical servo actuation (RInterpTo)
 	CurrentGimbalDeflection = FMath::RInterpTo(CurrentGimbalDeflection, TargetGimbalDeflection, DeltaSeconds, NozzleGimbalInterpSpeed);
 
-	// Apply rotation to active nozzles relative to their neutral rest rotation
+	// Apply rotation to active nozzles in-place around their mechanical gimbal center (PivotOffset)
 	for (FGimbalNozzleConfig& Config : NozzleConfigs)
 	{
 		if (Config.bActiveGimbal && Config.NozzleComponent)
 		{
 			Config.CurrentDeflection = CurrentGimbalDeflection;
-			Config.NozzleComponent->SetRelativeRotation(Config.BaseRestRotation + CurrentGimbalDeflection);
+
+			// In-place rotation around the mesh's mechanical gimbal pivot:
+			// Let P = PivotOffset (geometric center of nozzle in mesh space)
+			// Shifting relative location by P - R(P) guarantees the pivot point stays completely stationary!
+			const FVector P = Config.PivotOffset;
+			const FVector RotatedP = CurrentGimbalDeflection.RotateVector(P);
+			const FVector NewRelativeLocation = Config.BaseRestLocation + P - RotatedP;
+			const FRotator NewRelativeRotation = Config.BaseRestRotation + CurrentGimbalDeflection;
+
+			Config.NozzleComponent->SetRelativeLocationAndRotation(NewRelativeLocation, NewRelativeRotation);
 		}
 	}
 
@@ -865,11 +893,12 @@ void ASpaceShip::InitializeVFX()
 
 		if (ThrustBeamNiagaraSystem)
 		{
+			const FVector BeamSpawnOffset = Config.PivotOffset + Config.ExhaustOffset;
 			UNiagaraComponent* BeamComp = UNiagaraFunctionLibrary::SpawnSystemAttached(
 				ThrustBeamNiagaraSystem,
 				Config.NozzleComponent,
 				NAME_None,
-				Config.ExhaustOffset,
+				BeamSpawnOffset,
 				FRotator(0.0f, 180.0f, 0.0f), // Orient backward along exhaust vector
 				EAttachLocation::KeepRelativeOffset,
 				false

@@ -44,7 +44,13 @@ struct FGimbalNozzleConfig
 	TObjectPtr<USceneComponent> NozzleComponent = nullptr;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Nozzle")
+	FVector BaseRestLocation = FVector::ZeroVector;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Nozzle")
 	FRotator BaseRestRotation = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nozzle")
+	FVector PivotOffset = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Nozzle")
 	FRotator CurrentDeflection = FRotator::ZeroRotator;
