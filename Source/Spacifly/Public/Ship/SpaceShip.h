@@ -234,6 +234,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|VFX")
 	TObjectPtr<UNiagaraSystem> WingRibbonNiagaraSystem;
 
+	/** Scale multiplier for the main central nozzle exhaust trail (default 55.0 to match 25m nozzle bore) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|VFX", meta = (ClampMin = "1.0", ClampMax = "200.0"))
+	float MainNozzleTrailScale = 55.0f;
+
+	/** Scale multiplier for the left/right nozzle exhaust trails (default 36.0 to match 16m nozzle bore) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|VFX", meta = (ClampMin = "1.0", ClampMax = "200.0"))
+	float SideNozzleTrailScale = 36.0f;
+
+	/** Scale multiplier for the wing ribbon trails (default 22.0 to match 184m wingspan) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|VFX", meta = (ClampMin = "1.0", ClampMax = "100.0"))
+	float WingRibbonTrailScale = 22.0f;
+
 	/** Niagara component for central main thruster */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ship|VFX")
 	TObjectPtr<UNiagaraComponent> MainBeamVFX;

@@ -255,14 +255,14 @@ void ASpaceShip::Tick(float DeltaSeconds)
 			}
 		}
 
-		// 3. Turn Left (A) and Turn Right (D) with responsive banking and strafe
-		if (PC->IsInputKeyDown(EKeys::A))
+		// 3. Turn Left (A / Left Arrow) and Turn Right (D / Right Arrow) with responsive banking and strafe
+		if (PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::Left))
 		{
 			Rotation.Z = FMath::Min(Rotation.Z, -1.0f);
 			Rotation.X = FMath::Min(Rotation.X, -0.35f);
 			Translation.Y = FMath::Min(Translation.Y, -0.4f);
 		}
-		if (PC->IsInputKeyDown(EKeys::D))
+		if (PC->IsInputKeyDown(EKeys::D) || PC->IsInputKeyDown(EKeys::Right))
 		{
 			Rotation.Z = FMath::Max(Rotation.Z, 1.0f);
 			Rotation.X = FMath::Max(Rotation.X, 0.35f);
@@ -376,12 +376,10 @@ void ASpaceShip::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent
 	PlayerInputComponent->BindAxisKey(EKeys::MouseY, this, &ASpaceShip::Input_MouseY);
 	PlayerInputComponent->BindKey(EKeys::MiddleMouseButton, IE_Pressed, this, &ASpaceShip::ResetCameraView);
 
-	// 3. Fallback Legacy Axis/Action mappings
+	// 3. Fallback Legacy Axis/Action mappings (Keyboard only - Mouse is strictly reserved for Camera Orbit)
 	PlayerInputComponent->BindAxis(TEXT("MoveForward"), this, &ASpaceShip::KB_Forward);
 	PlayerInputComponent->BindAxis(TEXT("MoveRight"), this, &ASpaceShip::KB_Right);
 	PlayerInputComponent->BindAxis(TEXT("MoveUp"), this, &ASpaceShip::KB_Up);
-	PlayerInputComponent->BindAxis(TEXT("Turn"), this, &ASpaceShip::KB_Yaw);
-	PlayerInputComponent->BindAxis(TEXT("LookUp"), this, &ASpaceShip::KB_Pitch);
 	PlayerInputComponent->BindAxis(TEXT("Roll"), this, &ASpaceShip::KB_Roll);
 
 	PlayerInputComponent->BindAction(TEXT("ToggleFlightAssist"), IE_Pressed, this, &ASpaceShip::Input_ToggleFlightAssist);
@@ -812,9 +810,11 @@ void ASpaceShip::UpdateThrustVectoring(float DeltaSeconds, const FVector& Comman
 {
 	// CommandedRotation: X = Roll, Y = Pitch, Z = Yaw
 	// Opposite Causality Law:
-	// Pitch Up (CommandedRotation.Y < 0, Nose Up): Nozzle directs exhaust DOWNWARD (+Pitch rotation tilts -X exhaust toward -Z)
-	// Pitch Down (CommandedRotation.Y > 0, Nose Down): Nozzle directs exhaust UPWARD (-Pitch rotation tilts -X exhaust toward +Z)
-	float TargetPitch = -CommandedRotation.Y * MaxNozzleGimbalAngle;
+	// Pitch Up (Down Arrow key, CommandedRotation.Y > 0, Nose Up):
+	//   Nozzle directs exhaust DOWNWARD (+Pitch rotation tilts exhaust toward -Z).
+	// Pitch Down (Up Arrow key, CommandedRotation.Y < 0, Nose Down):
+	//   Nozzle directs exhaust UPWARD (-Pitch rotation tilts exhaust toward +Z).
+	float TargetPitch = CommandedRotation.Y * MaxNozzleGimbalAngle;
 	if (bInvertNozzlePitch)
 	{
 		TargetPitch = -TargetPitch;
@@ -937,17 +937,17 @@ void ASpaceShip::InitializeVFX()
 				if (Config.Group == ENozzleGimbalGroup::RearMain)
 				{
 					MainBeamVFX = BeamComp;
-					MainBeamVFX->SetRelativeScale3D(FVector(3.5f, 3.5f, 3.5f));
+					MainBeamVFX->SetRelativeScale3D(FVector(MainNozzleTrailScale, MainNozzleTrailScale, MainNozzleTrailScale));
 				}
 				else if (Config.Group == ENozzleGimbalGroup::RearLeft)
 				{
 					LeftBeamVFX = BeamComp;
-					LeftBeamVFX->SetRelativeScale3D(FVector(2.2f, 2.2f, 2.2f));
+					LeftBeamVFX->SetRelativeScale3D(FVector(SideNozzleTrailScale, SideNozzleTrailScale, SideNozzleTrailScale));
 				}
 				else if (Config.Group == ENozzleGimbalGroup::RearRight)
 				{
 					RightBeamVFX = BeamComp;
-					RightBeamVFX->SetRelativeScale3D(FVector(2.2f, 2.2f, 2.2f));
+					RightBeamVFX->SetRelativeScale3D(FVector(SideNozzleTrailScale, SideNozzleTrailScale, SideNozzleTrailScale));
 				}
 			}
 		}
@@ -979,7 +979,7 @@ void ASpaceShip::InitializeVFX()
 			{
 				RibbonComp->SetAutoActivate(true);
 				RibbonComp->Activate(true);
-				RibbonComp->SetRelativeScale3D(FVector(1.8f, 1.8f, 1.8f));
+				RibbonComp->SetRelativeScale3D(FVector(WingRibbonTrailScale, WingRibbonTrailScale, WingRibbonTrailScale));
 
 				const FLinearColor LavenderRibbon = FLinearColor(0.7f, 0.25f, 1.0f, 0.9f) * 20.0f;
 				RibbonComp->SetColorParameter(TEXT("User.Color"), LavenderRibbon);
@@ -994,24 +994,29 @@ void ASpaceShip::InitializeVFX()
 
 void ASpaceShip::UpdateVFX(float DeltaSeconds, float Throttle)
 {
-	const float TargetIntensity = FMath::Max(0.25f, Throttle); // Idle minimum glow of 25%
-	const FLinearColor LavenderMain = FLinearColor(0.85f, 0.35f, 1.0f, 1.0f) * (35.0f * TargetIntensity);
-	const FLinearColor LavenderWing = FLinearColor(0.7f, 0.25f, 1.0f, 0.9f) * (20.0f * TargetIntensity);
+	const float TargetIntensity = FMath::Max(0.35f, Throttle); // Idle minimum glow of 35%
+	const float ThrottlePuff = FMath::Lerp(0.85f, 1.35f, Throttle); // Dynamic scale puff on throttle
+
+	const FLinearColor LavenderMain = FLinearColor(0.85f, 0.35f, 1.0f, 1.0f) * (45.0f * TargetIntensity);
+	const FLinearColor LavenderWing = FLinearColor(0.7f, 0.25f, 1.0f, 0.9f) * (25.0f * TargetIntensity);
 
 	if (MainBeamVFX && MainBeamVFX->IsActive())
 	{
 		MainBeamVFX->SetVariableLinearColor(TEXT("User.Color"), LavenderMain);
 		MainBeamVFX->SetVariableLinearColor(TEXT("Color"), LavenderMain);
+		MainBeamVFX->SetRelativeScale3D(FVector(MainNozzleTrailScale * ThrottlePuff, MainNozzleTrailScale, MainNozzleTrailScale));
 	}
 	if (LeftBeamVFX && LeftBeamVFX->IsActive())
 	{
 		LeftBeamVFX->SetVariableLinearColor(TEXT("User.Color"), LavenderMain);
 		LeftBeamVFX->SetVariableLinearColor(TEXT("Color"), LavenderMain);
+		LeftBeamVFX->SetRelativeScale3D(FVector(SideNozzleTrailScale * ThrottlePuff, SideNozzleTrailScale, SideNozzleTrailScale));
 	}
 	if (RightBeamVFX && RightBeamVFX->IsActive())
 	{
 		RightBeamVFX->SetVariableLinearColor(TEXT("User.Color"), LavenderMain);
 		RightBeamVFX->SetVariableLinearColor(TEXT("Color"), LavenderMain);
+		RightBeamVFX->SetRelativeScale3D(FVector(SideNozzleTrailScale * ThrottlePuff, SideNozzleTrailScale, SideNozzleTrailScale));
 	}
 
 	for (UNiagaraComponent* Ribbon : WingRibbonVFX)
@@ -1020,6 +1025,7 @@ void ASpaceShip::UpdateVFX(float DeltaSeconds, float Throttle)
 		{
 			Ribbon->SetVariableLinearColor(TEXT("User.Color"), LavenderWing);
 			Ribbon->SetVariableLinearColor(TEXT("Color"), LavenderWing);
+			Ribbon->SetRelativeScale3D(FVector(WingRibbonTrailScale * ThrottlePuff, WingRibbonTrailScale, WingRibbonTrailScale));
 		}
 	}
 }
